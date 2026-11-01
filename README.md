@@ -153,3 +153,9 @@ The interface uses a larger type scale and search field, shows detailed workflow
 The interface follows the [Red Hat design system](https://ux.redhat.com/) through locally defined design tokens and native HTML controls. It uses self-hosted Red Hat Display headings and Red Hat Text UI typography, neutral light/dark surfaces, a black masthead, red selected-view indicators, blue interactive elements, and shape-plus-label status indicators. It does not require the RHDS JavaScript component runtime or a third-party font CDN.
 
 Reference guidance: [font family](https://ux.redhat.com/foundations/typography/font-family/), [colors](https://ux.redhat.com/foundations/color/), [tabs](https://ux.redhat.com/elements/tabs/style/), [buttons](https://ux.redhat.com/elements/button/style/), and [borders](https://ux.redhat.com/tokens/border/). Font sources and redistribution notices are in `site/fonts/`. `DESIGN.md` records the implemented tokens and component rules for future changes.
+
+### Repository layouts
+
+Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. The layout control applies to the Repositories view.
+
+In Tiles, choose Floating window or In-tile panel for repository details. Both use a viewport-bounded 3:4 frame, Actions/Core/Activity tabs, and internal scrolling. Direct links can select a presentation with `?details=floating` or `?details=inline`.

@@ -27,3 +27,7 @@ The user requested Red Hat design language, using https://ux.redhat.com/ as auth
 ## Evidence on Hand
 
 config/repos.json, the collector and tests, public GitHub metadata, and the current production dashboard. Use actual snapshots; never invent repository counts or compatibility.
+
+## Repository layouts
+
+The user requested an optional, persistent List/Tiles toggle beside the theme switch. Tiles retain category grouping and all repository information, use Red Hat card styling, and adapt to phone, tablet, desktop, and ultrawide space. List remains the default. Preview this change locally before pushing.

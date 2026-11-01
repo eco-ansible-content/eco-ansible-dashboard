@@ -8,18 +8,20 @@
   <script>
     try { document.documentElement.dataset.theme = localStorage.getItem('eco-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
     catch { document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }
+    try { document.documentElement.dataset.layout = localStorage.getItem('eco-layout') === 'tiles' ? 'tiles' : 'list'; }
+    catch { document.documentElement.dataset.layout = 'list'; }
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/RedHatText-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/RedHatDisplay-Medium.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=7805cb1c5d27">
-  <script defer src="app.js?v=6c89d9a95e2d"></script>
+  <link rel="stylesheet" href="styles.css?v=f63c7ea8a17f">
+  <script defer src="app.js?v=7d1c83910716"></script>
 </head>
 <body>
   <a class="skip-link" href="#dashboard">Skip to dashboard</a>
   <header class="topbar">
     <a class="brand" href="./" aria-label="Red Hat ECO Ansible dashboard home"><img class="brand-logo" src="assets/red-hat.svg" width="64" height="64" alt="Red Hat"><span class="brand-lockup"><span class="brand-parent">Red Hat</span><strong id="brand-name">ECO Ansible</strong></span></a>
-    <div class="topbar-actions"><a href="https://github.com/eco-ansible-content/eco-ansible-dashboard" target="_blank" rel="noopener noreferrer">GitHub</a><button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button></div>
+    <div class="topbar-actions"><a href="https://github.com/eco-ansible-content/eco-ansible-dashboard" target="_blank" rel="noopener noreferrer">GitHub</a><button id="layout-toggle" type="button" aria-label="Switch to tile layout" aria-pressed="false" aria-controls="repo-list">Tiles</button><button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button></div>
   </header>
   <main id="dashboard">
     <section class="page-heading" aria-labelledby="page-title"><div><h1 id="page-title">Repository overview</h1><p>Health, compatibility, and new issues across the team’s content.</p></div><div class="snapshot"><span id="snapshot-time">Loading snapshot…</span><button id="reload" type="button">Reload data</button></div></section>
@@ -32,6 +34,7 @@
       <div><strong id="stat-prs">—</strong><span>open pull requests</span></div>
     </section>
     <nav class="view-tabs" aria-label="Dashboard views"><button id="repositories-tab" class="active" type="button" aria-pressed="true" data-view="repositories">Repositories <span id="repo-count">0</span></button><button id="issues-tab" type="button" aria-pressed="false" data-view="issues">New issues <span id="issue-count">—</span></button></nav>
+    <div id="details-display" class="details-display" hidden><span>Repository details</span><div role="group" aria-label="Repository details display"><button type="button" data-details-display="floating" aria-pressed="true">Floating window</button><button type="button" data-details-display="inline" aria-pressed="false">In-tile panel</button></div><span class="details-display-note">3:4 view · scroll inside</span></div>
     <section class="workspace" aria-label="Repository and issue browser">
       <div class="toolbar">
         <label class="search-label">Search<input id="search" type="search" placeholder="Search repositories, issues, or labels" aria-label="Search repositories, issues, or labels"></label>
@@ -72,5 +75,6 @@
     </details>
     <footer>Public repository data · Collected by GitHub Actions</footer>
   </main>
+  <dialog id="repository-dialog" class="repository-dialog" aria-label="Repository details"></dialog>
 </body>
 </html>

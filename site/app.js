@@ -4,6 +4,8 @@ const labels = {passing: "Passing", failing: "Failing", running: "Running", unkn
 const collectionWorkflowURL = "https://github.com/eco-ansible-content/eco-ansible-dashboard/actions/workflows/dashboard.yml";
 const rank = {error: 0, failing: 1, unknown: 2, running: 3, no_ci: 4, passing: 5};
 const view = {snapshot: null, mode: "repositories", loading: false, lastFetchFailed: false};
+view.layout = "list";
+try { if (localStorage.getItem("eco-layout") === "tiles") view.layout = "tiles"; } catch {}
 const byId = id => document.getElementById(id);
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[char]));
 
@@ -60,9 +62,9 @@ function repoRow(repo) {
   const notes = [...(repo.errors || []), ...(core.notes || [])];
   const newCount = repo.issue_activity?.new_count;
   return `<article class="repo-row"><div class="repo-summary">
-    <div>${link(repo.url, repo.display_name || repo.name, "repo-name")}<div class="repo-owner">${escape(repo.display_name && repo.display_name !== repo.name ? repo.full_name : repo.full_name.split("/")[0])}</div></div>
-    <div class="actions-cell">${badge(effectiveState(repo))}</div>
-    <div class="core-cell">${coreCell(repo)}</div>
+    <div class="repo-identity"><h3 class="repo-title">${link(repo.url, repo.display_name || repo.name, "repo-name")}</h3><div class="repo-owner">${escape(repo.display_name && repo.display_name !== repo.name ? repo.full_name : repo.full_name.split("/")[0])}</div></div>
+    <div class="actions-cell"><span class="tile-label">Actions</span>${badge(effectiveState(repo))}</div>
+    <div class="core-cell"><span class="tile-label">Ansible Core</span>${coreCell(repo)}</div>
     <div class="metrics-cell">${newCount == null ? '<span class="no-value">—</span>' : `<a class="number-link issue-count-link" href="#new-issues" data-repo="${escape(repo.full_name)}" aria-label="Show ${newCount} new ${newCount === 1 ? "issue" : "issues"} for ${escape(repo.name)}">${newCount}</a>`}<span class="mobile-label">new issues · 7d</span>${repo.issue_activity?.untriaged_count ? `<div class="cell-note">${repo.issue_activity.untriaged_count} ${repo.issue_activity.untriaged_count === 1 ? "needs" : "need"} triage</div>` : ""}</div>
     <div class="metrics-cell open-issues-cell">${repo.open_issues == null ? '<span class="no-value">—</span>' : `<a class="number-link" href="${escape(safeURL(repo.url + "/issues?q=is%3Aissue%20is%3Aopen"))}" target="_blank" rel="noopener noreferrer" aria-label="Show ${repo.open_issues} total open ${repo.open_issues === 1 ? "issue" : "issues"} for ${escape(repo.name)}">${repo.open_issues}</a>`}<span class="mobile-label">total open issues</span></div>
     <div class="metrics-cell">${repo.open_prs == null ? '<span class="no-value">—</span>' : link(repo.url + "/pulls", repo.open_prs, "number-link")}<span class="mobile-label">open PRs</span></div>
@@ -97,6 +99,7 @@ function updateFreshness() {
   byId("notice").innerHTML = messages.map(escape).join(" ") + (snapshotIsStale(snapshot) ? ` ${link(collectionWorkflowURL, "Open the collection workflow on GitHub")} and run it on main to request fresh data.` : "");
 }
 function render() {
+  updateLayout();
   const isIssues = view.mode === "issues";
   byId("repo-list").hidden = isIssues;
   byId("issue-list").hidden = !isIssues;
@@ -137,7 +140,7 @@ function render() {
     const headings = '<div class="column-labels" aria-hidden="true"><span>Repository</span><span>Actions</span><span>Ansible Core</span><span>New issues<br>past 7 days</span><span>Total open<br>issues</span><span>PRs</span><span>Release</span></div>';
     const grouped = groups.map(group => {
       const members = rows.filter(repo => (repo.group || "Ungrouped") === group);
-      return members.length ? `<section class="domain-group" aria-label="${escape(group)} repositories"><div class="domain-heading"><h2>${escape(group)}</h2><span>${members.length} ${members.length === 1 ? "repository" : "repositories"}</span></div>${members.map(repoRow).join("")}</section>` : "";
+      return members.length ? `<section class="domain-group" aria-label="${escape(group)} repositories"><div class="domain-heading"><h2>${escape(group)}</h2><span>${members.length} ${members.length === 1 ? "repository" : "repositories"}</span></div><div class="repo-grid">${members.map(repoRow).join("")}</div></section>` : "";
     }).join("");
     byId("repo-list").innerHTML = rows.length ? headings + grouped : all.length ? empty("No matching repositories", "Try another search, domain, or Actions status filter.") : empty("Your repositories will appear here", "Add your selected public repositories to config/repos.json, then run the dashboard workflow.");
     byId("shown-count").textContent = `Showing ${rows.length} of ${all.length} repositories`;
@@ -195,6 +198,170 @@ async function loadSnapshot(showFeedback = false) {
     }
   } finally { view.loading = false; byId("reload").disabled = false; byId("reload").textContent = "Reload data"; }
 }
+view.detailsDisplay = "floating";
+try {
+  const requested = new URL(location.href).searchParams.get("details");
+  if (["floating", "inline"].includes(requested)) { view.detailsDisplay = requested; view.layout = "tiles"; }
+} catch {}
+let detailsTrigger = null, dialogReturnTarget = null, restoreDialogFocus = true, detailsSequence = 0;
+
+function detailsSheet(summary, display) {
+  const article = summary.closest(".repo-row"), source = article.querySelector(".detail-body");
+  const name = article.querySelector(".repo-name"), owner = article.querySelector(".repo-owner").textContent;
+  const sections = [...source.children], id = `repository-detail-${++detailsSequence}`;
+  const keys = ["actions", "core", "activity"], names = ["Actions", "Core", "Activity"];
+  const panels = keys.map((key, index) => `<div id="${id}-${key}-panel" role="tabpanel" aria-labelledby="${id}-${key}-tab" data-detail-panel="${key}"${index ? " hidden" : ""}>${sections[index]?.outerHTML || ""}${index === 2 ? sections.slice(3).map(section => section.outerHTML).join("") : ""}</div>`).join("");
+  const titleTag = display === "floating" ? "h2" : "h3";
+  return `<div class="details-sheet${display === "inline" ? " inline-details-sheet" : ""}">
+    <header class="details-sheet-heading"><div><${titleTag} id="${id}-title">${escape(name.textContent)}</${titleTag}><p>${escape(owner)}</p></div><button class="details-close" type="button" data-close-details aria-label="Close repository details"><svg class="layout-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button></header>
+    <div class="details-tabs" role="tablist" aria-label="Repository detail sections">${keys.map((key,index) => `<button type="button" role="tab" id="${id}-${key}-tab" aria-controls="${id}-${key}-panel" aria-selected="${!index}" tabindex="${index ? -1 : 0}" data-detail-tab="${key}">${names[index]}</button>`).join("")}</div>
+    <div class="details-sheet-body" tabindex="0" aria-label="Scrollable repository details">${panels}</div>
+    <footer class="details-sheet-footer">${link(name.getAttribute("href"), "View on GitHub")}<button type="button" data-details-display="${display === "floating" ? "inline" : "floating"}">${display === "floating" ? "Show in tile" : "Open window"}</button></footer>
+  </div>`;
+}
+
+function updateDetailsDisplay() {
+  const visible = view.layout === "tiles" && view.mode === "repositories";
+  byId("details-display").hidden = !visible;
+  document.documentElement.dataset.detailsDisplay = view.detailsDisplay;
+  byId("details-display").querySelectorAll("[data-details-display]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.detailsDisplay === view.detailsDisplay));
+  });
+}
+
+function closeRepositoryDetails(restoreFocus = true, keepNativeOpen = false) {
+  const trigger = detailsTrigger, dialog = byId("repository-dialog");
+  if (dialog.open) { restoreDialogFocus = restoreFocus; dialog.close(); }
+  document.querySelectorAll(".inline-details-sheet").forEach(sheet => {
+    sheet.closest("details").open = keepNativeOpen;
+    sheet.remove();
+  });
+  detailsTrigger = null;
+  if (restoreFocus && trigger?.isConnected) trigger.focus();
+}
+
+function openRepositoryDetails(summary) {
+  closeRepositoryDetails(false);
+  detailsTrigger = summary;
+  const dialog = byId("repository-dialog");
+  if (view.detailsDisplay === "floating" && typeof dialog.showModal === "function") {
+    dialog.innerHTML = detailsSheet(summary, "floating");
+    dialog.setAttribute("aria-labelledby", dialog.querySelector(".details-sheet-heading h2").id);
+    dialogReturnTarget = summary;
+    restoreDialogFocus = true;
+    dialog.showModal();
+    dialog.querySelector("[data-close-details]").focus();
+  } else {
+    const details = summary.closest("details");
+    details.insertAdjacentHTML("beforeend", detailsSheet(summary, "inline"));
+    details.open = true;
+    const sheet = details.querySelector(".inline-details-sheet");
+    sheet.scrollIntoView({block: "nearest"});
+    sheet.querySelector("[data-close-details]").focus({preventScroll: true});
+  }
+}
+
+function setDetailsDisplay(display) {
+  if (!["floating", "inline"].includes(display)) return;
+  const previous = detailsTrigger;
+  closeRepositoryDetails(false);
+  view.detailsDisplay = display;
+  updateDetailsDisplay();
+  try {
+    const url = new URL(location.href);
+    url.searchParams.set("details", display);
+    history.replaceState(null, "", url);
+  } catch {}
+  if (previous?.isConnected && view.layout === "tiles" && view.mode === "repositories") openRepositoryDetails(previous);
+}
+
+function selectDetailTab(sheet, key, focus = false) {
+  sheet.querySelectorAll("[data-detail-tab]").forEach(button => {
+    const selected = button.dataset.detailTab === key;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    if (selected && focus) button.focus();
+  });
+  sheet.querySelectorAll("[data-detail-panel]").forEach(panel => { panel.hidden = panel.dataset.detailPanel !== key; });
+  sheet.querySelector(".details-sheet-body").scrollTop = 0;
+}
+
+function handleDetailsClick(event) {
+  const close = event.target.closest("[data-close-details]");
+  if (close) { closeRepositoryDetails(); return; }
+  const mode = event.target.closest("button[data-details-display]");
+  if (mode) { setDetailsDisplay(mode.dataset.detailsDisplay); return; }
+  const tab = event.target.closest("[data-detail-tab]");
+  if (tab) { selectDetailTab(tab.closest(".details-sheet"), tab.dataset.detailTab); return; }
+  const summary = event.target.closest(".details > summary");
+  if (summary && view.layout === "tiles" && view.mode === "repositories") {
+    event.preventDefault();
+    openRepositoryDetails(summary);
+  }
+}
+
+function handleDetailsKey(event) {
+  const sheet = event.target.closest(".details-sheet");
+  if (!sheet) return;
+  if (event.key === "Tab" && sheet.closest("dialog")?.open) {
+    const items = [...sheet.querySelectorAll('button:not([disabled]), a[href], [tabindex="0"]')]
+      .filter(element => element.tabIndex >= 0 && element.getClientRects().length);
+    const first = items[0], last = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); return; }
+    if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); return; }
+  }
+  if (event.key === "Escape" && sheet.classList.contains("inline-details-sheet")) {
+    event.preventDefault(); closeRepositoryDetails(); return;
+  }
+  const tab = event.target.closest("[data-detail-tab]");
+  if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const tabs = [...sheet.querySelectorAll("[data-detail-tab]")], current = tabs.indexOf(tab);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  selectDetailTab(sheet, tabs[next].dataset.detailTab, true);
+}
+
+for (const id of ["details-display", "repository-dialog", "repo-list"]) {
+  byId(id).addEventListener("click", handleDetailsClick);
+  byId(id).addEventListener("keydown", handleDetailsKey);
+}
+byId("repository-dialog").addEventListener("close", () => {
+  if (restoreDialogFocus) {
+    if (dialogReturnTarget?.isConnected) dialogReturnTarget.focus();
+    detailsTrigger = null;
+  }
+  dialogReturnTarget = null;
+});
+byId("repository-dialog").addEventListener("click", event => {
+  const dialog = byId("repository-dialog"), box = dialog.getBoundingClientRect();
+  if (event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) closeRepositoryDetails();
+});
+
+function updateLayout() {
+  const tiles = view.layout === "tiles", isIssues = view.mode === "issues";
+  if ((!tiles || isIssues) && detailsTrigger) closeRepositoryDetails(false, !tiles && !isIssues);
+  updateDetailsDisplay();
+  document.documentElement.dataset.layout = isIssues ? "list" : view.layout;
+  const button = byId("layout-toggle");
+  button.hidden = isIssues;
+  button.setAttribute("aria-pressed", String(tiles));
+  button.setAttribute("aria-label", tiles ? "Switch to list layout" : "Switch to tile layout");
+  const icon = tiles
+    ? '<path d="M6 4h8M6 8h8M6 12h8M2 4h.1M2 8h.1M2 12h.1"/>'
+    : '<rect x="1.5" y="1.5" width="5" height="5"/><rect x="9.5" y="1.5" width="5" height="5"/><rect x="1.5" y="9.5" width="5" height="5"/><rect x="9.5" y="9.5" width="5" height="5"/>';
+  button.innerHTML = `<svg class="layout-icon" viewBox="0 0 16 16" aria-hidden="true">${icon}</svg><span>${tiles ? "List" : "Tiles"}</span>`;
+  if (tiles && !isIssues && !detailsTrigger) {
+    const nativeOpen = [...document.querySelectorAll(".repo-row > .details[open]")].filter(details => !details.querySelector(".inline-details-sheet"));
+    const summary = nativeOpen[0]?.querySelector("summary");
+    nativeOpen.forEach(details => { details.open = false; });
+    if (summary) openRepositoryDetails(summary);
+  }
+}
+byId("layout-toggle").addEventListener("click", () => {
+  view.layout = view.layout === "tiles" ? "list" : "tiles";
+  try { localStorage.setItem("eco-layout", view.layout); } catch {}
+  updateLayout();
+});
 function updateThemeButton() {
   const dark = document.documentElement.dataset.theme === "dark";
   byId("theme-toggle").textContent = dark ? "Light mode" : "Dark mode";
@@ -231,6 +398,7 @@ byId("issue-list").addEventListener("click", event => {
 document.querySelectorAll("[data-action-state]").forEach(cell => {
   cell.innerHTML = badge(cell.dataset.actionState);
 });
+updateLayout();
 updateThemeButton();
 setInterval(updateFreshness, 60000);
 loadSnapshot();

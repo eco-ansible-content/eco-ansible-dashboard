@@ -5,20 +5,26 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-async function dashboard(snapshot) {
+async function dashboard(snapshot, {storedLayout, storageBlocked = false} = {}) {
+  const storage = new Map(storedLayout ? [["eco-layout", storedLayout]] : []);
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
       value: id === "status" ? "all" : id === "sort" ? "name" : "",
       hidden: false, textContent: "", innerHTML: "", disabled: false,
-      setAttribute() {}, addEventListener() {},
+      attributes: new Map(), listeners: new Map(), querySelectorAll: () => [],
+      setAttribute(name, value) { this.attributes.set(name, value); },
+      addEventListener(name, callback) { this.listeners.set(name, callback); },
     });
     return elements.get(id);
   };
   const state = {next: async () => snapshot, calls: 0};
   const context = vm.createContext({
     document: {getElementById: element, querySelectorAll: () => [], documentElement: {dataset: {theme: "light"}}},
-    localStorage: {getItem: () => null, setItem() {}},
+    localStorage: {
+      getItem: key => { if (storageBlocked) throw Error("Storage blocked"); return storage.get(key) || null; },
+      setItem: (key, value) => { if (storageBlocked) throw Error("Storage blocked"); storage.set(key, value); },
+    },
     matchMedia: () => ({addEventListener() {}}), setInterval() {}, URL,
     fetch: async () => { state.calls++; return {ok: true, json: () => state.next()}; },
   });
@@ -26,7 +32,7 @@ async function dashboard(snapshot) {
     .replace(/loadSnapshot\(\);\s*$/, "globalThis.initialLoad = loadSnapshot();");
   vm.runInContext(source, context);
   await context.initialLoad;
-  return {element, state, context, reload: () => vm.runInContext("loadSnapshot(true)", context)};
+  return {element, state, context, storage, clickLayout: () => element("layout-toggle").listeners.get("click")(), reload: () => vm.runInContext("loadSnapshot(true)", context)};
 }
 const snapshot = (minutes = 0) => ({schema_version: 1, repositories: [], generated_at: new Date(Date.now() - minutes * 60000).toISOString(), refresh_minutes: 30});
 
@@ -79,4 +85,99 @@ test("loading prevents duplicate requests and restores the button afterward", as
   await loading;
   assert.equal(app.element("reload").disabled, false);
   assert.equal(app.element("reload").textContent, "Reload data");
+});
+
+test("repository layout defaults to list and ignores invalid saved choices", async () => {
+  for (const storedLayout of [undefined, "invalid"]) {
+    const app = await dashboard(snapshot(), {storedLayout});
+    assert.equal(app.context.document.documentElement.dataset.layout, "list");
+    assert.equal(app.element("layout-toggle").attributes.get("aria-label"), "Switch to tile layout");
+  }
+});
+
+test("saved tiles layout is restored with an explicit accessible toggle state", async () => {
+  const app = await dashboard(snapshot(), {storedLayout: "tiles"});
+  assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
+  assert.equal(app.element("layout-toggle").attributes.get("aria-pressed"), "true");
+  assert.equal(app.element("layout-toggle").attributes.get("aria-label"), "Switch to list layout");
+});
+
+test("switching layouts preserves repository markup and filter inputs", async () => {
+  const app = await dashboard(snapshot());
+  app.element("repo-list").innerHTML = "Repository markup with an open disclosure";
+  app.element("search").value = "windows";
+  app.clickLayout();
+  assert.equal(app.storage.get("eco-layout"), "tiles");
+  assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
+  assert.equal(app.element("repo-list").innerHTML, "Repository markup with an open disclosure");
+  assert.equal(app.element("search").value, "windows");
+  app.clickLayout();
+  assert.equal(app.storage.get("eco-layout"), "list");
+});
+
+test("layout switching still works when browser storage is unavailable", async () => {
+  const app = await dashboard(snapshot(), {storageBlocked: true});
+  app.clickLayout();
+  assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
+});
+
+test("issue browsing hides the repository layout control and restores the saved layout on return", async () => {
+  const app = await dashboard(snapshot(), {storedLayout: "tiles"});
+  vm.runInContext('setView("issues")', app.context);
+  assert.equal(app.element("layout-toggle").hidden, true);
+  assert.equal(app.context.document.documentElement.dataset.layout, "list");
+  vm.runInContext('setView("repositories")', app.context);
+  assert.equal(app.element("layout-toggle").hidden, false);
+  assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
+});
+
+ test("details comparison defaults to a floating window and accepts only known modes", async () => {
+  const app = await dashboard(snapshot(), {storedLayout: "tiles"});
+  assert.equal(app.context.document.documentElement.dataset.detailsDisplay, "floating");
+  vm.runInContext('setDetailsDisplay("inline")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.detailsDisplay, "inline");
+  vm.runInContext('setDetailsDisplay("invalid")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.detailsDisplay, "inline");
+  assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
+});
+
+test("detail clicks do not mistake the document mode attribute for a mode button", async () => {
+  const app = await dashboard(snapshot(), {storedLayout: "tiles"});
+  const summary = {name: "Repository details"};
+  let prevented = false;
+  app.context.detailEvent = {target: {closest(selector) {
+    if (selector === '[data-details-display]') return {dataset: {detailsDisplay: "floating"}};
+    if (selector === '.details > summary') return summary;
+    return null;
+  }}, preventDefault() { prevented = true; }};
+  vm.runInContext('openRepositoryDetails = summary => { globalThis.openedSummary = summary; }; handleDetailsClick(detailEvent)', app.context);
+  assert.equal(prevented, true);
+  assert.equal(app.context.openedSummary, summary);
+});
+
+test("floating detail focus cycles between its first and last controls", async () => {
+  const app = await dashboard(snapshot());
+  const first = {tabIndex: 0, getClientRects: () => [1], focus() { app.context.document.activeElement = first; }};
+  const last = {tabIndex: 0, getClientRects: () => [1], focus() { app.context.document.activeElement = last; }};
+  const sheet = {querySelectorAll: () => [first,last], closest: () => ({open: true})};
+  let prevented = 0;
+  app.context.document.activeElement = first;
+  app.context.focusEvent = {key: "Tab", shiftKey: true, target: {closest: () => sheet}, preventDefault() { prevented++; }};
+  vm.runInContext('handleDetailsKey(focusEvent)', app.context);
+  assert.equal(app.context.document.activeElement, last);
+  app.context.focusEvent.shiftKey = false;
+  vm.runInContext('handleDetailsKey(focusEvent)', app.context);
+  assert.equal(app.context.document.activeElement, first);
+  assert.equal(prevented, 2);
+});
+
+test("an open list disclosure hands its repository context to the selected tile detail view", async () => {
+  const app = await dashboard(snapshot());
+  const summary = {name: "Open repository"};
+  const details = {open: true, querySelector: selector => selector === "summary" ? summary : null};
+  app.context.document.querySelectorAll = selector => selector === ".repo-row > .details[open]" ? [details] : [];
+  vm.runInContext('openRepositoryDetails = summary => { globalThis.reopenedSummary = summary; }', app.context);
+  app.clickLayout();
+  assert.equal(app.context.reopenedSummary, summary);
+  assert.equal(details.open, false);
 });

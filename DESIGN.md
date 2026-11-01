@@ -224,7 +224,7 @@ The view switcher is a navigation region containing native pressed-state buttons
 
 ### Cards / Containers
 
-The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. Do not add standalone rounded repository cards to this system.
+The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout.
 
 ### Chips / Labels
 
@@ -253,3 +253,15 @@ Native disclosure summaries use blue text and an underline on hover; expansion r
 - Don't turn workspace panels or filter fields into rounded cards or pill controls.
 - Don't communicate status through color alone or present configured CI coverage as a successful test run.
 - Don't claim that the local native controls are the RHDS component runtime.
+
+### Optional repository tile layout
+
+A native layout toggle sits next to the theme button. Its icon and visible List/Tiles label name the next layout, and its accessible name makes that action explicit. The chosen layout persists in `eco-layout`; a new visitor starts in List. The toggle applies to repository browsing and is hidden in the New issues view.
+
+Tiles use all available window width, with category groups kept in the original reading order. Each category has an auto-fill grid with a 340px target minimum that can shrink to the available width. Empty grid tracks prevent a single result from stretching across an ultrawide monitor. Cards retain Actions, Core support and coverage, recent/total issues, PRs, releases, and source disclosures. Card-level selectors override the list's viewport rules so field labels remain visible at every card width. The details display selector offers a 3:4 floating dialog and a 3:4 in-tile replacement, with section tabs and internal scrolling. Only explicit links and disclosures are interactive; the whole card is not clickable.
+
+Card surfaces, border tokens, 3px radius, 24px insets and responsive grids follow [RHDS Card](https://ux.redhat.com/elements/card/style/) and its [grid example](https://ux.redhat.com/elements/card/demos/#grid), using the existing native implementation and Darker palette.
+
+### Bounded repository details comparison
+
+The user reviewed and approved two alternatives to the long tile disclosure. Floating window uses a native modal dialog with a 3:4 viewport-bounded frame, backdrop, fixed header/tabs/footer, an internally scrollable body, keyboard focus containment, Escape dismissal, and return focus. In-tile panel replaces the overview within its original grid track; a 3:4 panel bounds its height and scrolls internally. Short screens cap its width to preserve the ratio within the viewport. Both share Actions/Core/Activity sections and preserve all source links. The footer switches between alternatives for the same repository. The display control and `?details=floating` / `?details=inline` URLs let users choose either presentation. Existing List disclosures remain unchanged.

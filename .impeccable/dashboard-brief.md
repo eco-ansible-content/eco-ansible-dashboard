@@ -15,3 +15,7 @@ FIRST VIEWPORT: Compact masthead above the page title and freshness controls; a 
 FORM: User-pinned Red Hat design system; code-first Operate surface. seed: none (unavailable). Engine unavailable; manual project context and official RHDS references substitute. Default view remains Repository overview unless the user requests triage first.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+## Optional Tiles refinement
+
+Preserve the default categorized list. Add a persistent List/Tiles action next to the theme switch. Tiles use full viewport width, retain the original category order, and use 340px minimum auto-fill tracks that shrink to 100% on phones. Keep every metric and details disclosure; tile labels and one-column details apply regardless of viewport width. Local preview only until the user reviews it.
