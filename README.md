@@ -8,7 +8,7 @@ Public repositories → scheduled collector → status.json → GitHub Pages
 
 ## Choose the collections
 
-The dashboard is hosted in `eco-ansible-content/eco-ansible-dashboard`. Its 19 monitored repositories span `ansible-collections`, `ansible`, and `redhat-cop`, organized into seven domains: VMware, Microsoft / Windows, Splunk, ServiceNow, Cloud, Database, and Validated Content.
+The dashboard is hosted in `eco-ansible-content/eco-ansible-dashboard`. Its 20 monitored repositories span `ansible-collections`, `ansible`, and `redhat-cop`, organized into eight domains: VMware, Proxmox, Microsoft / Windows, Splunk, ServiceNow, Cloud, Database, and Validated Content.
 
 Edit `config/repos.json` to add or remove team repositories under `groups`. Keep `organizations` empty to monitor only these explicit selections. The dashboard preserves domain order, groups rows by domain, and provides a domain filter that combines with search and CI filters. Sorting applies within each domain; summary cards cover the whole team.
 
@@ -21,6 +21,9 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
     "VMware": [
       "ansible-collections/vmware.vmware",
       "ansible-collections/vmware.vmware_rest"
+    ],
+    "Proxmox": [
+      "ansible-collections/ansible.proxmox"
     ],
     "Microsoft / Windows": [
       "ansible-collections/ansible.windows",
@@ -141,7 +144,7 @@ References: [GitHub Pages custom workflows](https://docs.github.com/en/pages/get
 
 ## Issue triage and Core compatibility
 
-The **New issues** view includes open issues created in the past seven days, excluding pull requests. It defaults to **Needs triage**. An issue is flagged when it has a configured needs-triage label, or has no assignee/comments and no configured triaged label. Each issue shows the reason, labels, repository, and creation time. This heuristic is not proof that nobody has read an issue. Configure `triage.needs_triage_labels`, `triage.triaged_labels`, and `triage.include_no_activity` in `config/repos.json`; set the last option to `false` to use explicit labels only. Search, domain, label, and triage filters work together. Summary counts cover the whole team.
+The **New issues** view includes open issues created in the past seven days, excluding pull requests. It defaults to **All new issues**, matching the tab count. Opening the New issues tab resets the triage filter to All new issues; the summary shortcut opens Needs triage. An issue is flagged when it has a configured needs-triage label, or has no assignee/comments and no configured triaged label. Each issue shows the reason, labels, repository, and creation time. This heuristic is not proof that nobody has read an issue. Configure `triage.needs_triage_labels`, `triage.triaged_labels`, and `triage.include_no_activity` in `config/repos.json`; set the last option to `false` to use explicit labels only. Search, domain, label, and triage filters work together. Summary counts cover the whole team.
 
 **Supported** Core versions come only from the current default branch's `meta/runtime.yml` `requires_ansible` field. **CI tested** versions mean configured coverage from explicit Ansible Core inputs, environment variables, and matrices in test jobs in active GitHub Actions workflows, directly referenced matrix files, public reusable workflows (one level), and Azure Pipelines Ansible-stage test parameters. Comments, disabled jobs, Python matrices, and unresolved expressions are not treated as Core versions. Sources link to the inspected commit or reusable workflow ref. CI coverage is not a statement that all tests passed, and unsupported CI formats appear as **Not declared** rather than inferred coverage. This is default-branch compatibility, not release-specific compatibility.
 

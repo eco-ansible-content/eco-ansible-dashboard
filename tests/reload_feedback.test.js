@@ -7,20 +7,27 @@ const vm = require("node:vm");
 
 async function dashboard(snapshot, {storedLayout, storageBlocked = false} = {}) {
   const storage = new Map(storedLayout ? [["eco-layout", storedLayout]] : []);
+  const html = fs.readFileSync(path.join(__dirname, "../site/index.html"), "utf8");
+  const defaultTriage = html.match(/<select id="triage"[^>]*><option value="([^"]+)"/)[1];
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
-      value: id === "status" ? "all" : id === "sort" ? "name" : "",
+      value: id === "status" ? "all" : id === "sort" ? "name" : id === "triage" ? defaultTriage : "",
       hidden: false, textContent: "", innerHTML: "", disabled: false,
-      attributes: new Map(), listeners: new Map(), querySelectorAll: () => [],
+      attributes: new Map(), listeners: new Map(), querySelectorAll: () => [], classList: {toggle() {}},
       setAttribute(name, value) { this.attributes.set(name, value); },
       addEventListener(name, callback) { this.listeners.set(name, callback); },
     });
     return elements.get(id);
   };
+  const viewButtons = ["repositories", "issues"].map(mode => {
+    const button = element(mode + "-tab");
+    button.dataset = {view: mode};
+    return button;
+  });
   const state = {next: async () => snapshot, calls: 0};
   const context = vm.createContext({
-    document: {getElementById: element, querySelectorAll: () => [], documentElement: {dataset: {theme: "light"}}},
+    document: {getElementById: element, querySelectorAll: selector => selector === "[data-view]" ? viewButtons : [], documentElement: {dataset: {theme: "light"}}},
     localStorage: {
       getItem: key => { if (storageBlocked) throw Error("Storage blocked"); return storage.get(key) || null; },
       setItem: (key, value) => { if (storageBlocked) throw Error("Storage blocked"); storage.set(key, value); },
@@ -180,4 +187,30 @@ test("an open list disclosure hands its repository context to the selected tile 
   app.clickLayout();
   assert.equal(app.context.reopenedSummary, summary);
   assert.equal(details.open, false);
+});
+
+
+test("New issues opens all recent issues even after visiting the triage queue", async () => {
+  const data = snapshot();
+  data.repositories = [{
+    name: "ansible.windows", full_name: "ansible-collections/ansible.windows",
+    url: "https://github.com/ansible-collections/ansible.windows", group: "Microsoft / Windows",
+    issue_activity: {new_count: 2, untriaged_count: 0, recent: [1, 2].map(number => ({
+      number, title: "Recent issue " + number, url: "https://github.com/ansible-collections/ansible.windows/issues/" + number,
+      created_at: new Date().toISOString(), labels: [], needs_triage: false, comments: 1, assignee_count: 0,
+    }))},
+  }];
+  const app = await dashboard(data);
+  assert.equal(app.element("triage").value, "all");
+  app.element("issues-tab").listeners.get("click")();
+  assert.equal(app.element("issue-count").textContent, "2");
+  assert.equal(app.element("shown-count").textContent, "2 matching issues · opened in the past 7 days");
+  assert.equal((app.element("issue-list").innerHTML.match(/class="issue-row"/g) || []).length, 2);
+  app.element("triage-summary").listeners.get("click")();
+  assert.equal(app.element("triage").value, "needs");
+  assert.match(app.element("issue-list").innerHTML, /No new issues awaiting triage/);
+  app.element("repositories-tab").listeners.get("click")();
+  app.element("issues-tab").listeners.get("click")();
+  assert.equal(app.element("triage").value, "all");
+  assert.equal(app.element("shown-count").textContent, "2 matching issues · opened in the past 7 days");
 });

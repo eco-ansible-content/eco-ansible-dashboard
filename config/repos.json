@@ -4,6 +4,7 @@
   "repositories": [],
   "groups": {
     "VMware": ["ansible-collections/vmware.vmware", "ansible-collections/vmware.vmware_rest"],
+    "Proxmox": ["ansible-collections/ansible.proxmox"],
     "Microsoft / Windows": [
       "ansible-collections/ansible.windows",
       "ansible-collections/microsoft.ad",

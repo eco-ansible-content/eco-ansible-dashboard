@@ -8,7 +8,7 @@ web
 
 ## Users
 
-The Ecosystem Ansible Content team maintains selected public collection repositories across seven domains.
+The Ecosystem Ansible Content team maintains selected public collection repositories across eight domains.
 
 ## Product Purpose
 
@@ -16,7 +16,7 @@ Show repository health, declared Ansible Core support, configured CI coverage, r
 
 ## Capabilities and Constraints
 
-Static HTML, CSS, and JavaScript hosted on GitHub Pages. A Python collector in GitHub Actions refreshes the public snapshot every 30 minutes. Retain the 19 configured repositories, domain filters, search, Actions filters, sorting, repository details, issue labels, approved triage heuristic, source links, stale/error states, and system-aware light/dark themes. CI coverage is configuration, not a claim that tests passed.
+Static HTML, CSS, and JavaScript hosted on GitHub Pages. A Python collector in GitHub Actions refreshes the public snapshot every 30 minutes. Retain the 20 configured repositories, domain filters, search, Actions filters, sorting, repository details, issue labels, approved triage heuristic, source links, stale/error states, and system-aware light/dark themes. CI coverage is configuration, not a claim that tests passed.
 
 ## Brand Commitments
 

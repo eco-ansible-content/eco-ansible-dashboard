@@ -381,7 +381,10 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", event => {
 });
 for (const id of ["search", "domain", "status", "sort", "triage", "issue-label"]) byId(id).addEventListener(id === "search" ? "input" : "change", render);
 byId("reload").addEventListener("click", () => loadSnapshot(true));
-document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => setView(button.dataset.view)));
+document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
+  if (button.dataset.view === "issues") byId("triage").value = "all";
+  setView(button.dataset.view);
+}));
 byId("triage-summary").addEventListener("click", () => {
   byId("search").value = ""; byId("domain").value = ""; byId("issue-label").value = ""; byId("triage").value = "needs"; setView("issues");
 });

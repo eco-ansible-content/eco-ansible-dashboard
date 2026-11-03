@@ -15,7 +15,7 @@
   <link rel="preload" href="fonts/RedHatText-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/RedHatDisplay-Medium.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css?v=f63c7ea8a17f">
-  <script defer src="app.js?v=7d1c83910716"></script>
+  <script defer src="app.js?v=1071ff0e6512"></script>
 </head>
 <body>
   <a class="skip-link" href="#dashboard">Skip to dashboard</a>
@@ -41,7 +41,7 @@
         <label>Domain<select id="domain" aria-label="Filter by domain"><option value="">All domains</option></select></label>
         <label id="status-control">Actions status<select id="status" aria-label="Filter by Actions status"><option value="all">All statuses</option><option value="attention">Needs attention</option><option value="failing">Failing</option><option value="passing">Passing</option><option value="running">Running</option><option value="unknown">Unknown</option><option value="no_ci">No Actions</option></select></label>
         <label id="sort-control">Sort<select id="sort" aria-label="Sort repositories"><option value="name">Name A–Z</option><option value="attention">Attention first</option><option value="updated">Recent activity</option><option value="prs">Most open PRs</option></select></label>
-        <label id="triage-control" hidden>Triage<select id="triage" aria-label="Filter by triage status"><option value="needs">Needs triage</option><option value="all">All new issues</option><option value="reviewed">Other new issues</option></select></label>
+        <label id="triage-control" hidden>Triage<select id="triage" aria-label="Filter by triage status"><option value="all">All new issues</option><option value="needs">Needs triage</option><option value="reviewed">Other new issues</option></select></label>
         <label id="label-control" hidden>Issue label<select id="issue-label" aria-label="Filter by issue label"><option value="">All labels</option></select></label>
       </div>
       <p id="view-description" class="view-description">Ansible Core support and CI coverage reflect the current default branch.</p>
