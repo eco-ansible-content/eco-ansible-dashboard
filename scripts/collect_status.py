@@ -15,8 +15,10 @@ from urllib.request import Request, urlopen
 
 if __package__:
     from .compatibility import collect_compatibility
+    from .compliance import collect_compliance, validate_policy
 else:
     from compatibility import collect_compatibility
+    from compliance import collect_compliance, validate_policy
 
 API = "https://api.github.com"
 SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -153,6 +155,7 @@ def load_config(path):
             raise ValueError(f"triage.{key} must be a list of label names")
     if "include_no_activity" in triage and not isinstance(triage["include_no_activity"], bool):
         raise ValueError("triage.include_no_activity must be true or false")
+    validate_policy(config.get("compliance", {}))
     return config
 
 
@@ -327,6 +330,7 @@ def collect_repo(api, repo, config):
         selectors = config.get("workflows", {}).get(slug)
         row["ci"] = summarize_ci(workflows, runs, head_sha, selectors)
     row["compatibility"] = collect_compatibility(api, repo, workflows, head_sha)
+    row["compliance"] = collect_compliance(api, repo, workflows, head_sha, config.get("compliance"))
     return row
 
 

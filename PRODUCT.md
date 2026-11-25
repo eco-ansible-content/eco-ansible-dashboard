@@ -31,3 +31,7 @@ config/repos.json, the collector and tests, public GitHub metadata, and the curr
 ## Repository layouts
 
 The user requested an optional, persistent List/Tiles toggle beside the theme switch. Tiles retain category grouping and all repository information, use Red Hat card styling, and adapt to phone, tablet, desktop, and ultrawide space. List remains the default. Preview this change locally before pushing.
+
+## Compliance requirements
+
+Add a third Compliance view using the existing categorized repository-list structure. Evaluate certification, unit tests, integration tests, unit-test Core versions, changelog checks, and Dependabot configuration, show green/red badges, preserve unknown evidence explicitly, and provide a per-repository requirements/status/verdict report with source links and fixes. Required Core versions and PowerShell exemptions are configurable. The CI standards Google document and Jira ticket are read-only references. Preview locally before pushing.

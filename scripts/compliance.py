@@ -1,0 +1,353 @@
+"""Evaluate S2–S7 from public CI configuration, without executing repository code."""
+import base64
+import itertools
+import json
+import re
+from pathlib import PurePosixPath
+
+import yaml
+
+if __package__:
+    from .compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
+else:
+    from compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
+
+DEFAULT_CORE = ["2.18", "2.20", "2.21", "2.22"]
+STANDARD_TITLES = {
+    "S2": "Collection certification", "S3": "Unit tests", "S4": "Integration tests",
+    "S5": "Unit-test Ansible Core versions", "S6": "Changelog fragment check",
+    "S7": "Dependabot for GitHub Actions",
+}
+EXPRESSION = re.compile(r"\$\{\{\s*(matrix|inputs)\.([\w.-]+)\s*\}\}")
+
+
+def validate_policy(policy):
+    if not isinstance(policy, dict):
+        raise ValueError("compliance must be an object")
+    required = policy.get("required_core_versions", DEFAULT_CORE)
+    if not isinstance(required, list) or not required or any(
+        not isinstance(value, str) or not re.fullmatch(r"2\.\d+", value) for value in required
+    ) or len(set(required)) != len(required):
+        raise ValueError("compliance.required_core_versions must contain unique Core major.minor strings")
+    exemptions = policy.get("powershell_repositories", [])
+    if not isinstance(exemptions, list) or any(
+        not isinstance(value, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", value) for value in exemptions
+    ):
+        raise ValueError("compliance.powershell_repositories must contain owner/repository strings")
+
+
+def enabled(node):
+    return isinstance(node, dict) and all(
+        str(node.get(key, "")).strip().lower() not in {"false", "${{ false }}"}
+        for key in ("if", "condition")
+    )
+
+
+def resolve(value, matrix, inputs):
+    if not isinstance(value, str):
+        return value
+    def replace(match):
+        current = matrix if match[1] == "matrix" else inputs
+        for part in match[2].split("."):
+            current = current.get(part, match[0]) if isinstance(current, dict) else match[0]
+        return str(current) if not isinstance(current, (dict, list)) else match[0]
+    return EXPRESSION.sub(replace, value)
+
+
+def matrix_rows(job):
+    strategy = job.get("strategy", {})
+    matrix = strategy.get("matrix", {}) if isinstance(strategy, dict) else {}
+    if not isinstance(matrix, dict):
+        return [{}], True
+    axes = {key: value for key, value in matrix.items() if key not in {"include", "exclude"}}
+    if any(not isinstance(value, list) for value in axes.values()):
+        return [{}], True
+    size = 1
+    for value in axes.values():
+        size *= len(value)
+    if size > 256:
+        return [{}], True
+    rows = [dict(zip(axes, values)) for values in itertools.product(*axes.values())] if axes else [{}]
+    original = [dict(row) for row in rows]
+    for extra in matrix.get("include", []) if isinstance(matrix.get("include", []), list) else []:
+        if not isinstance(extra, dict):
+            continue
+        matched = False
+        for row, base in zip(rows[:len(original)], original):
+            if all(key not in base or base[key] == value for key, value in extra.items()):
+                row.update(extra)
+                matched = True
+        if not matched:
+            rows.append(dict(extra))
+    excludes = matrix.get("exclude", [])
+    excludes = excludes if isinstance(excludes, list) else []
+    rows = [row for row in rows if not any(
+        isinstance(item, dict) and all(row.get(key) == value for key, value in item.items())
+        for item in excludes
+    )]
+    return rows, False
+
+
+def commands(node):
+    """Return executable command fields, never comments, labels, or arbitrary prose."""
+    result = []
+    for key in ("run", "script", "bash", "pwsh", "powershell"):
+        if isinstance(node.get(key), str):
+            result.extend(line for line in node[key].splitlines() if not line.lstrip().startswith("#"))
+    inputs = node.get("inputs", {})
+    if isinstance(inputs, dict) and isinstance(inputs.get("script"), str):
+        result.extend(line for line in inputs["script"].splitlines() if not line.lstrip().startswith("#"))
+    return "\n".join(result)
+
+
+def command_test(text, kind):
+    command = rf"(?:ansible-test\s+{kind}\b|make\s+(?:-[\w-]+(?:\s+[^\s;&|]+)?\s+)*{kind}\b)"
+    return bool(re.search(rf"(?:^|[;&|\n])\s*{command}", text))
+
+
+def collect_compliance(api, repo, workflows, head_sha, policy=None):
+    policy = policy or {}
+    required = list(policy.get("required_core_versions", DEFAULT_CORE))
+    slug, ref = repo["full_name"], head_sha or repo.get("default_branch") or "HEAD"
+    powershell = slug.lower() in {value.lower() for value in policy.get("powershell_repositories", [])}
+    evidence = {key: [] for key in STANDARD_TITLES}
+    tested, inferred = set(), set()
+    dynamic, workflow_errors, test_uncertainty = False, [], []
+    cache = getattr(api, "compatibility_cache", None)
+    if cache is None:
+        cache = api.compatibility_cache = {}
+    visited = set()
+    action_visited = set()
+
+    def read(owner, path, revision, errors):
+        path = str(PurePosixPath(path))
+        if path.startswith("/") or ".." in PurePosixPath(path).parts:
+            errors.append(f"Unsupported source path: {path}")
+            return None
+        key = (owner, path, revision)
+        if cache.get((*key, "missing")):
+            return None
+        try:
+            if key not in cache or cache[key] is None:
+                data = api.data(f"/repos/{owner}/contents/{path}", {"ref": revision})
+                if not isinstance(data, dict) or data.get("type") != "file" or data.get("encoding") != "base64" or data.get("size", 0) > 500_000:
+                    errors.append(f"Could not inspect {path}")
+                    return None
+                cache[key] = base64.b64decode(data["content"]).decode("utf-8")
+            return cache[key]
+        except (RuntimeError, ValueError, UnicodeError, KeyError) as error:
+            if getattr(error, "status", None) == 404:
+                cache[(*key, "missing")] = True
+            else:
+                errors.append(f"Could not read {path}")
+            return None
+
+    def parse(owner, path, revision, errors):
+        text = read(owner, path, revision, errors)
+        if text is None:
+            return {}
+        try:
+            return document(text)
+        except yaml.YAMLError:
+            errors.append(f"Could not parse {path}")
+            return {}
+
+    def record(standard, owner, path, revision, label):
+        item = {"url": source_url(owner, revision, path), "label": label}
+        if item not in evidence[standard]:
+            evidence[standard].append(item)
+
+    def inspect_job(job, owner, path, revision, inherited=None, depth=0):
+        nonlocal dynamic
+        if not enabled(job):
+            return
+        inherited = inherited or {}
+        rows, unresolved = matrix_rows(job)
+        steps = [step for step in job.get("steps", []) if enabled(step)] if isinstance(job.get("steps", []), list) else []
+        used = str(job.get("uses", ""))
+        if re.fullmatch(r"ansible-collections/partner-certification-checker/\.github/workflows/certification-reusable\.ya?ml@.+", used):
+            record("S2", owner, path, revision, "Partner certification checker")
+        if re.fullmatch(r"(?:ansible-network/github_actions|ansible/ansible-content-actions)/\.github/workflows/changelog\.ya?ml@.+", used):
+            record("S6", owner, path, revision, "Changelog reusable workflow")
+        units_job = bool(re.fullmatch(r"ansible/ansible-content-actions/\.github/workflows/unit\.ya?ml@.+", used))
+        integration_job = bool(re.fullmatch(r"ansible/ansible-content-actions/\.github/workflows/integration\.ya?ml@.+", used))
+        if units_job:
+            record("S3", owner, path, revision, "Content-actions unit workflow")
+            dynamic = True
+        if integration_job:
+            record("S4", owner, path, revision, "Content-actions integration workflow")
+        for row in rows:
+            raw_inputs = job.get("with", {})
+            inputs = {key: resolve(value, row, inherited) for key, value in raw_inputs.items()} if isinstance(raw_inputs, dict) else {}
+            unit_steps = []
+            for step in steps:
+                step_inputs = step.get("with", {}) if isinstance(step.get("with", {}), dict) else {}
+                action = str(step.get("uses", "")).split("@", 1)[0]
+                kind = resolve(step_inputs.get("testing-type", ""), row, inherited)
+                text = resolve(commands(step), row, inherited)
+                if action.startswith("./") and depth < 2:
+                    action_path = str(PurePosixPath(action[2:]))
+                    nested_inputs = {key: resolve(value, row, inherited) for key, value in step_inputs.items()}
+                    action_key = (owner, action_path, revision, json.dumps(nested_inputs, sort_keys=True))
+                    if action_key not in action_visited:
+                        action_visited.add(action_key)
+                        action_data = {}
+                        for suffix in ("action.yml", "action.yaml"):
+                            candidate = parse(owner, action_path + "/" + suffix, revision, workflow_errors)
+                            if candidate:
+                                action_data = candidate
+                                action_path += "/" + suffix
+                                break
+                        runs = action_data.get("runs", {})
+                        if isinstance(runs, dict) and runs.get("using") == "composite":
+                            defaults = action_data.get("inputs", {})
+                            defaults = {key: value.get("default", "") for key, value in defaults.items() if isinstance(value, dict)} if isinstance(defaults, dict) else {}
+                            nested_inputs = {**defaults, **nested_inputs}
+                            inspect_job({"steps": runs.get("steps", [])}, owner, action_path, revision, nested_inputs, depth + 1)
+                        else:
+                            test_uncertainty.append(f"Local action could not be inspected statically: {action_path}")
+                for mode, standard in (("units", "S3"), ("integration", "S4")):
+                    if (action == "ansible-community/ansible-test-gh-action" and kind == mode) or command_test(text, mode):
+                        record(standard, owner, path, revision, f"Configured {mode} test job")
+                        if mode == "units":
+                            unit_steps.append(step)
+                action_name = action.rsplit("/", 1)[-1].lower()
+                if "changelog" in action_name and re.search(r"(?:^|[-_])(?:check(?:er)?|validate|lint)(?:[-_]|$)", action_name):
+                    record("S6", owner, path, revision, "Changelog action")
+                if re.search(r"(?:^|[;&|\n])\s*(?:antsibull-changelog\s+lint\b|make\s+changelog[-_]?(?:check|lint)\b|(?:python[\d.]*\s+)?[^\s;|]*(?:check[-_]changelog|changelog[-_]check)[^\s;|]*)", text, re.I):
+                    record("S6", owner, path, revision, "Changelog validation command")
+            if units_job or unit_steps:
+                dynamic = dynamic or unresolved
+                # Only bindings from jobs that actually run units contribute to S5.
+                nodes = [job.get("env", {})]
+                if units_job:
+                    nodes.append(job.get("with", {}))
+                for step in unit_steps:
+                    nodes.extend([step.get("env", {}), step.get("with", {})])
+                for node in nodes:
+                    for key, value in node.items() if isinstance(node, dict) else []:
+                        if str(key).casefold() in CORE_KEYS | {"ansible", "ansible_version"}:
+                            value = resolve(value, row, inherited)
+                            tested.update(versions(value))
+                            dynamic = dynamic or (isinstance(value, str) and "${{" in value)
+                for step in unit_steps:
+                    text = resolve(commands(step), row, inherited)
+                    tested.update(version for value in CORE_INSTALL.findall(text) for version in versions(value))
+                # Make-driven workflows conventionally set matrix.ansible or matrix.versions.ansible.
+                if unit_steps:
+                    for key, value in row.items():
+                        if key in {"ansible", "ansible_version", "ansible-core-version"}:
+                            tested.update(versions(value))
+                        elif isinstance(value, dict):
+                            tested.update(versions(value.get("ansible")))
+                if units_job:
+                    inferred.update(re.findall(r"\bunit-py[\d.]+-(2\.\d+)(?![\d.])", str(inputs.get("extra_matrix_entries", ""))))
+                record("S5", owner, path, revision, "Unit-test Core configuration")
+            match = REUSABLE.fullmatch(used)
+            if depth == 0 and (match or used.startswith("./.github/workflows/")):
+                if match:
+                    called_owner, called_path, called_ref = match.groups()
+                else:
+                    called_owner, called_path, called_ref = owner, used[2:], revision
+                if called_owner != owner:
+                    public_key = (called_owner, "public")
+                    try:
+                        if public_key not in cache:
+                            public = api.data(f"/repos/{called_owner}")
+                            cache[public_key] = isinstance(public, dict) and public.get("private") is False and public.get("visibility", "public") == "public"
+                    except RuntimeError:
+                        cache[public_key] = False
+                    if not cache[public_key]:
+                        workflow_errors.append("A reusable workflow could not be inspected as public")
+                        continue
+                scan(called_owner, called_path, called_ref, inputs, depth + 1)
+
+    def scan(owner, path, revision, inputs=None, depth=0):
+        key = (owner, path, revision, json.dumps(inputs or {}, sort_keys=True))
+        if key in visited:
+            return
+        visited.add(key)
+        before = len(workflow_errors)
+        data = parse(owner, path, revision, workflow_errors)
+        if not data and len(workflow_errors) == before and depth:
+            workflow_errors.append(f"Referenced workflow unavailable: {path}")
+        call = data.get("on", {}).get("workflow_call", {}) if isinstance(data.get("on"), dict) else {}
+        defaults = call.get("inputs", {}) if isinstance(call, dict) else {}
+        resolved = {name: value.get("default", "") for name, value in defaults.items() if isinstance(value, dict)} if isinstance(defaults, dict) else {}
+        resolved.update(inputs or {})
+        for job in data.get("jobs", {}).values() if isinstance(data.get("jobs"), dict) else []:
+            inspect_job(job, owner, path, revision, resolved, depth)
+
+    if workflows is None:
+        workflow_errors.append("Workflow inventory unavailable")
+    for workflow in workflows or []:
+        if workflow.get("state") == "active" and str(workflow.get("path", "")).startswith(".github/workflows/"):
+            scan(slug, workflow["path"], ref)
+    # Azure scripts are configuration evidence, not Azure execution results.
+    for path in (".azure-pipelines/azure-pipelines.yml", "azure-pipelines.yml"):
+        data = parse(slug, path, ref, workflow_errors)
+        def azure_walk(node):
+            if isinstance(node, dict) and enabled(node):
+                if isinstance(node.get("template"), str):
+                    test_uncertainty.append("Azure template-based test configuration requires further verification")
+                if commands(node):
+                    inspect_job({"steps": [node]}, slug, path, ref)
+                for value in node.values():
+                    if isinstance(value, (dict, list)):
+                        azure_walk(value)
+            elif isinstance(node, list):
+                for item in node:
+                    azure_walk(item)
+        azure_walk(data)
+
+    dependabot_errors, dependabot = [], {}
+    dependabot_path = ".github/dependabot.yml"
+    for path in (".github/dependabot.yml", ".github/dependabot.yaml"):
+        current = parse(slug, path, ref, dependabot_errors)
+        if current:
+            dependabot, dependabot_path = current, path
+            break
+    updates = dependabot.get("updates", [])
+    if any(isinstance(item, dict) and item.get("package-ecosystem") == "github-actions"
+           for item in (updates if isinstance(updates, list) else [])):
+        record("S7", slug, dependabot_path, ref, "Dependabot github-actions entry")
+
+    remediation = {
+        "S2": "Add a job calling partner-certification-checker/.github/workflows/certification-reusable.yml at a tag or SHA.",
+        "S3": "Add a unit-test job using ansible-test-gh-action, content-actions unit.yaml, make units, or ansible-test units.",
+        "S4": "Add an integration-test job using an accepted action, reusable workflow, make integration, or ansible-test integration.",
+        "S5": "Declare the required Core versions in the unit-test configuration.",
+        "S6": "Add the ansible-network changelog reusable workflow or an identifiable changelog validation action/command.",
+        "S7": "Add a github-actions update entry to .github/dependabot.yml.",
+    }
+    checks = []
+    covered = tested | inferred
+    missing = [value for value in required if value not in covered]
+    for standard, title in STANDARD_TITLES.items():
+        errors = dependabot_errors if standard == "S7" else workflow_errors + (test_uncertainty if standard in {"S3", "S4", "S5"} else [])
+        status = "pass" if evidence[standard] else "unknown" if errors else "fail"
+        observed = "; ".join(dict.fromkeys(item["label"] for item in evidence[standard])) or "No accepted configuration found."
+        confidence = "explicit"
+        if standard == "S5":
+            confidence = "inferred" if inferred else "explicit"
+            display_version = lambda value: "stable-" + value if value[0].isdigit() else value
+            observed = "Unit-test versions: " + (", ".join(display_version(value) for value in sorted(covered, key=lambda value: (not value[0].isdigit(), value))) or "none verified") + "."
+            status = "pass" if not missing else "unknown" if dynamic or errors else "fail"
+            if missing:
+                observed += " " + ("Not verified: " if status == "unknown" else "Missing: ") + ", ".join(display_version(value) for value in missing) + "."
+            if dynamic:
+                observed += " Some coverage is generated at run time."
+            if inferred:
+                observed += " Includes versions inferred from extra_matrix_entries."
+        if status == "unknown" and errors:
+            observed += " " + "; ".join(dict.fromkeys(errors)) + "."
+        if powershell and standard in {"S3", "S5"}:
+            status, observed = "not_applicable", "Exempt: configured as a PowerShell module collection."
+        checks.append({"id": standard, "title": title, "status": status, "observed": observed,
+                       "remediation": remediation[standard] if status in {"fail", "unknown"} else "",
+                       "confidence": confidence, "sources": evidence[standard]})
+    statuses = {check["status"] for check in checks}
+    state = "non_compliant" if "fail" in statuses else "unknown" if "unknown" in statuses else "compliant"
+    return {"state": state, "profile": "powershell" if powershell else "standard",
+            "required_core_versions": required, "checks": checks, "basis": "default_branch_configuration",
+            "commit_sha": head_sha, "missing_versions": missing if not powershell else []}

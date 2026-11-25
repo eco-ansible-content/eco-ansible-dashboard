@@ -324,3 +324,64 @@ html:has(.repository-dialog[open]) { overflow: hidden; }
   .details-tabs button { min-height: 44px; padding-block: 8px; }
   .details-sheet-footer { padding: 8px 16px; }
 }
+
+/* Compliance follows the categorized repository list and existing RHDS tokens. */
+:root { --compliance-negative: #b00020; }
+:root[data-theme="dark"] { --compliance-negative: #ff9595; }
+.compliance-good { color: var(--success); }
+.compliance-bad { color: var(--compliance-negative); }
+.compliance-columns, .compliance-row { display: grid; grid-template-columns: minmax(190px, 1.5fr) minmax(130px, .8fr) 110px minmax(200px, 1.8fr) 120px; gap: 24px; align-items: center; }
+.compliance-columns { padding: 16px 24px; border-block: 1px solid var(--border); font-size: 14px; font-weight: 700; }
+.compliance-row { padding: 24px; border-bottom: 1px solid var(--border); }
+.compliance-row:last-child { border-bottom: 0; }
+.compliance-row:hover { background: var(--row-hover); }
+.compliance-row:has(.compliance-result .passing) .repo-name { color: var(--success); }
+.compliance-row:has(.compliance-result .failing) .repo-name { color: var(--compliance-negative); }
+.compliance-result .failing, .compliance-sheet .failing { color: var(--compliance-negative); }
+.compliance-progress { font-variant-numeric: tabular-nums; font-weight: 500; }
+.compliance-progress .cell-note { display: block; font-weight: 400; }
+.compliance-gaps { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.compliance-row > button { font-size: 14px; }
+.compliance-mobile-label { display: none; }
+.compliance-dialog { width: min(1080px, calc(100vw - 48px)); height: min(850px, calc(100dvh - 48px)); }
+.compliance-sheet { grid-template-rows: auto minmax(0,1fr) auto; }
+.compliance-sheet .details-sheet-footer { margin-top: 0; }
+.compliance-report-intro { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 24px; }
+.compliance-report-intro > p { flex: 1 1 360px; margin: 0; max-width: 72ch; }
+.compliance-report-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+.compliance-report-table caption { text-align: left; padding: 0 0 12px; color: var(--muted); font-size: 14px; }
+.compliance-report-table th, .compliance-report-table td { text-align: left; vertical-align: top; padding: 16px; border-block: 1px solid var(--border); overflow-wrap: anywhere; }
+.compliance-report-table thead { background: var(--raised); }
+.compliance-report-table th:first-child { width: 28%; }
+.compliance-report-table th:last-child { width: 150px; }
+.compliance-report-table tbody th { font-weight: 500; }
+.compliance-report-table tbody th p { font-weight: 400; margin-bottom: 0; }
+.compliance-report-table td p:first-child { margin-top: 0; }
+.compliance-report-table .sources:empty { display: none; }
+.compliance-remediation strong { color: var(--ink); font-weight: 500; }
+@media (max-width: 1050px) {
+  .compliance-columns { display: none; }
+  .compliance-row { grid-template-columns: minmax(0,1fr) auto; gap: 16px; }
+  .compliance-gaps { grid-column: 1 / -1; }
+  .compliance-progress { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .compliance-mobile-label { display: inline; font-size: 14px; font-weight: 400; color: var(--muted); }
+  .compliance-gaps .compliance-mobile-label { display: block; font-weight: 500; color: var(--ink); margin-bottom: 4px; }
+  .compliance-row > button { grid-column: 2; grid-row: 2; }
+}
+@media (max-width: 600px) {
+  .view-tabs button { padding-inline: 12px; font-size: 14px; }
+  .compliance-row { padding: 20px 16px; }
+  .compliance-result { grid-column: 1; }
+  .compliance-progress { grid-column: 1 / -1; }
+  .compliance-row > button { grid-row: auto; grid-column: 1 / -1; justify-self: start; }
+  .compliance-dialog { width: calc(100vw - 24px); height: calc(100dvh - 24px); }
+  .compliance-report-table, .compliance-report-table tbody, .compliance-report-table tr, .compliance-report-table td, .compliance-report-table tbody th { display: block; width: 100%; }
+  .compliance-report-table thead { display: none; }
+  .compliance-report-table caption { display: block; width: 100%; }
+  .compliance-report-table tr { margin-bottom: 24px; border: 1px solid var(--border); }
+  .compliance-report-table th, .compliance-report-table td { border: 0; padding: 12px; }
+  .compliance-report-table th:first-child, .compliance-report-table th:last-child { width: 100%; }
+  .compliance-report-table tbody th { background: var(--raised); }
+  .compliance-report-table td::before { content: attr(data-label); display: block; margin-bottom: 8px; font-weight: 500; color: var(--ink); }
+  .compliance-sheet .details-sheet-footer { gap: 12px; }
+}

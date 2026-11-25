@@ -14,8 +14,8 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/RedHatText-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/RedHatDisplay-Medium.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=f63c7ea8a17f">
-  <script defer src="app.js?v=1071ff0e6512"></script>
+  <link rel="stylesheet" href="styles.css?v=e638e9f95f39">
+  <script defer src="app.js?v=97ea2cda6abd"></script>
 </head>
 <body>
   <a class="skip-link" href="#dashboard">Skip to dashboard</a>
@@ -24,22 +24,29 @@
     <div class="topbar-actions"><a href="https://github.com/eco-ansible-content/eco-ansible-dashboard" target="_blank" rel="noopener noreferrer">GitHub</a><button id="layout-toggle" type="button" aria-label="Switch to tile layout" aria-pressed="false" aria-controls="repo-list">Tiles</button><button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button></div>
   </header>
   <main id="dashboard">
-    <section class="page-heading" aria-labelledby="page-title"><div><h1 id="page-title">Repository overview</h1><p>Health, compatibility, and new issues across the team’s content.</p></div><div class="snapshot"><span id="snapshot-time">Loading snapshot…</span><button id="reload" type="button">Reload data</button></div></section>
+    <section class="page-heading" aria-labelledby="page-title"><div><h1 id="page-title">Repository overview</h1><p id="page-intro">Health, compatibility, and new issues across the team’s content.</p></div><div class="snapshot"><span id="snapshot-time">Loading snapshot…</span><button id="reload" type="button">Reload data</button></div></section>
     <p id="reload-feedback" class="reload-feedback" role="status" hidden></p>
     <div id="notice" class="notice" role="status" hidden></div>
-    <section class="overview" aria-label="Team summary">
+    <section id="team-overview" class="overview" aria-label="Team summary">
       <div><strong id="stat-total">—</strong><span>repositories</span></div>
       <div><strong id="stat-attention">—</strong><span>Actions need attention</span></div>
       <button id="triage-summary" type="button"><strong id="stat-triage">—</strong><span>new issues need triage</span></button>
       <div><strong id="stat-prs">—</strong><span>open pull requests</span></div>
     </section>
-    <nav class="view-tabs" aria-label="Dashboard views"><button id="repositories-tab" class="active" type="button" aria-pressed="true" data-view="repositories">Repositories <span id="repo-count">0</span></button><button id="issues-tab" type="button" aria-pressed="false" data-view="issues">New issues <span id="issue-count">—</span></button></nav>
+    <section id="compliance-overview" class="overview" aria-label="Compliance summary" hidden>
+      <div><strong id="compliance-total">—</strong><span>repositories</span></div>
+      <div class="compliance-good"><strong id="compliance-passed">—</strong><span>compliant</span></div>
+      <div class="compliance-bad"><strong id="compliance-failed">—</strong><span>non-compliant</span></div>
+      <div><strong id="compliance-unknown">—</strong><span>not verified</span></div>
+    </section>
+    <nav class="view-tabs" aria-label="Dashboard views"><button id="repositories-tab" class="active" type="button" aria-pressed="true" data-view="repositories">Repositories <span id="repo-count">0</span></button><button id="issues-tab" type="button" aria-pressed="false" data-view="issues">New issues <span id="issue-count">—</span></button><button id="compliance-tab" type="button" aria-pressed="false" data-view="compliance">Compliance <span id="compliance-count">—</span></button></nav>
     <div id="details-display" class="details-display" hidden><span>Repository details</span><div role="group" aria-label="Repository details display"><button type="button" data-details-display="floating" aria-pressed="true">Floating window</button><button type="button" data-details-display="inline" aria-pressed="false">In-tile panel</button></div><span class="details-display-note">3:4 view · scroll inside</span></div>
     <section class="workspace" aria-label="Repository and issue browser">
       <div class="toolbar">
         <label class="search-label">Search<input id="search" type="search" placeholder="Search repositories, issues, or labels" aria-label="Search repositories, issues, or labels"></label>
         <label>Domain<select id="domain" aria-label="Filter by domain"><option value="">All domains</option></select></label>
         <label id="status-control">Actions status<select id="status" aria-label="Filter by Actions status"><option value="all">All statuses</option><option value="attention">Needs attention</option><option value="failing">Failing</option><option value="passing">Passing</option><option value="running">Running</option><option value="unknown">Unknown</option><option value="no_ci">No Actions</option></select></label>
+        <label id="compliance-status-control" hidden>Compliance status<select id="compliance-status" aria-label="Filter by compliance status"><option value="all">All results</option><option value="compliant">Compliant</option><option value="non_compliant">Non-compliant</option><option value="unknown">Not verified</option></select></label>
         <label id="sort-control">Sort<select id="sort" aria-label="Sort repositories"><option value="name">Name A–Z</option><option value="attention">Attention first</option><option value="updated">Recent activity</option><option value="prs">Most open PRs</option></select></label>
         <label id="triage-control" hidden>Triage<select id="triage" aria-label="Filter by triage status"><option value="all">All new issues</option><option value="needs">Needs triage</option><option value="reviewed">Other new issues</option></select></label>
         <label id="label-control" hidden>Issue label<select id="issue-label" aria-label="Filter by issue label"><option value="">All labels</option></select></label>
@@ -47,6 +54,7 @@
       <p id="view-description" class="view-description">Ansible Core support and CI coverage reflect the current default branch.</p>
       <div id="repo-list" class="content-list" aria-live="polite" aria-busy="true"><div class="empty-state"><h2>Loading repository status</h2><p>Fetching the latest published snapshot.</p></div></div>
       <div id="issue-list" class="content-list" aria-live="polite" hidden></div>
+      <div id="compliance-list" class="content-list" aria-live="polite" hidden></div>
       <div class="list-footer"><span id="shown-count">Loading repositories…</span><span id="refresh-description">Collection scheduled every 30 minutes</span></div>
     </section>
     <details class="reading-guide">
@@ -68,6 +76,7 @@
         <p>When results differ, the priority is <strong>Failing → Running → Unknown → Passing</strong>. A collection error overrides the result with <strong>Data error</strong>. “Actions need attention” counts repositories marked Failing, Unknown, or Data error.</p>
         <p><strong>Unknown does not necessarily mean something is broken.</strong> A release workflow that runs only for tags may have no run on the latest default-branch commit. Open repository details to inspect individual workflows and their GitHub links.</p>
         <p><strong>Core:</strong> supported versions come from <code>meta/runtime.yml</code>. CI tested versions are configured coverage from public CI definitions, including Azure Pipelines and reusable workflows; they do not imply a successful run. Open repository details for source links.</p>
+        <p><strong>Compliance:</strong> Certification, unit tests, integration tests, required unit-test Core versions, changelog checks, and Dependabot for GitHub Actions are evaluated from default-branch configuration. Green means all applicable standards are met; red identifies known gaps. Not verified means evidence is incomplete or cannot be resolved statically. PowerShell collections are exempt from unit tests and their Core-version requirements. Open View report for the requirement, evidence, verdict, and suggested fix.</p>
         <p><strong>Issues:</strong> New issues counts open issues created in the past seven days. Total open issues counts all currently open issues, regardless of when they were created. Both counts exclude pull requests. Needs triage means a needs-triage label, or no assignee/comments and no triaged label. This is a configurable signal of likely pending work, not proof that nobody has read the issue.</p>
         <p><strong>Update schedule:</strong> fresh data collection is scheduled every 30 minutes, at 7 and 37 minutes past each hour (UTC). Collection also runs after pushes to this dashboard’s <code>main</code> branch, or manually through Actions → Dashboard → Run workflow in the dashboard repository. Changes in monitored repositories appear after the next successful collection and deployment. GitHub can delay or drop scheduled runs, so this interval is an intended cadence rather than a guaranteed refresh.</p>
         <p><strong>Viewing the latest data:</strong> an open tab does not automatically fetch new snapshots. Use <strong>Reload data</strong> or refresh the page to load the latest published snapshot; neither action starts a new collection. Reload data confirms whether a newer snapshot was available. “Updated … ago” shows the age of the snapshot you are viewing. A warning appears when it is over 90 minutes old.</p>
@@ -76,5 +85,6 @@
     <footer>Public repository data · Collected by GitHub Actions</footer>
   </main>
   <dialog id="repository-dialog" class="repository-dialog" aria-label="Repository details"></dialog>
+  <dialog id="compliance-dialog" class="repository-dialog compliance-dialog" aria-labelledby="compliance-report-title"></dialog>
 </body>
 </html>

@@ -3,8 +3,13 @@
   "organizations": [],
   "repositories": [],
   "groups": {
-    "VMware": ["ansible-collections/vmware.vmware", "ansible-collections/vmware.vmware_rest"],
-    "Proxmox": ["ansible-collections/ansible.proxmox"],
+    "VMware": [
+      "ansible-collections/vmware.vmware",
+      "ansible-collections/vmware.vmware_rest"
+    ],
+    "Proxmox": [
+      "ansible-collections/ansible.proxmox"
+    ],
     "Microsoft / Windows": [
       "ansible-collections/ansible.windows",
       "ansible-collections/microsoft.ad",
@@ -20,10 +25,20 @@
       "ansible-collections/splunk.itsi",
       "ansible/splunk-eda-ta"
     ],
-    "ServiceNow": ["ansible-collections/servicenow.itsm"],
-    "Cloud": ["ansible-collections/azure", "ansible-collections/google.cloud", "ansible-collections/ansible.oci"],
-    "Database": ["ansible-collections/ansible.mysql"],
-    "Validated Content": ["redhat-cop/infra.windows_ops"]
+    "ServiceNow": [
+      "ansible-collections/servicenow.itsm"
+    ],
+    "Cloud": [
+      "ansible-collections/azure",
+      "ansible-collections/google.cloud",
+      "ansible-collections/ansible.oci"
+    ],
+    "Database": [
+      "ansible-collections/ansible.mysql"
+    ],
+    "Validated Content": [
+      "redhat-cop/infra.windows_ops"
+    ]
   },
   "exclude": [
     "eco-ansible-content/eco-ansible-dashboard"
@@ -36,9 +51,36 @@
   },
   "workflows": {},
   "triage": {
-    "needs_triage_labels": ["needs_triage", "needs-triage", "needs triage", "untriaged", "triage-needed"],
-    "triaged_labels": ["triaged", "confirmed", "accepted"],
+    "needs_triage_labels": [
+      "needs_triage",
+      "needs-triage",
+      "needs triage",
+      "untriaged",
+      "triage-needed"
+    ],
+    "triaged_labels": [
+      "triaged",
+      "confirmed",
+      "accepted"
+    ],
     "include_no_activity": true
   },
-  "refresh_minutes": 30
+  "refresh_minutes": 30,
+  "compliance": {
+    "required_core_versions": [
+      "2.18",
+      "2.20",
+      "2.21",
+      "2.22"
+    ],
+    "powershell_repositories": [
+      "ansible-collections/ansible.windows",
+      "ansible-collections/microsoft.ad",
+      "ansible-collections/microsoft.iis",
+      "ansible-collections/microsoft.mecm",
+      "ansible-collections/microsoft.scom",
+      "ansible-collections/microsoft.scvmm",
+      "ansible-collections/microsoft.hyperv"
+    ]
+  }
 }

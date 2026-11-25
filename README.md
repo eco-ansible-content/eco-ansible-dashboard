@@ -162,3 +162,24 @@ Reference guidance: [font family](https://ux.redhat.com/foundations/typography/f
 Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. The layout control applies to the Repositories view.
 
 In Tiles, choose Floating window or In-tile panel for repository details. Both use a viewport-bounded 3:4 frame, Actions/Core/Activity tabs, and internal scrolling. Direct links can select a presentation with `?details=floating` or `?details=inline`.
+
+## Compliance view
+
+The Compliance tab checks repository CI configuration against the **ci-standards-collection-developer** reference. It follows the same category grouping as Repositories and provides search, domain/status filters, and sorting. Each repository has a View report button that opens a table with **Requirement**, **Current status**, and **Meets standard**, including evidence links and suggested fixes.
+
+| What is tracked | What the report shows | Requirement |
+| --- | --- | --- |
+| Collection certification | Whether a job calls the partner certification checker; source workflow link. | Invoke the partner certification reusable workflow at any ref. |
+| Unit tests | Whether an accepted unit-test action, reusable workflow, or command is configured. | Use ansible-test-gh-action with testing-type: units, content-actions unit.yaml, make units, or ansible-test units. |
+| Unit-test Ansible Core versions | Detected versions, such as `stable-2.16, stable-2.18, stable-2.20`, plus any missing required versions. This example illustrates the display format. | Cover all required versions: **stable-2.18, stable-2.20, stable-2.21, stable-2.22**. Integration/sanity versions do not satisfy this unit-test requirement. |
+| Integration tests | Whether integration testing is configured; source links. | Use an accepted action, reusable workflow, make integration, or ansible-test integration. No specific Core-version set is required. |
+| Changelog fragment check | The detected changelog validation workflow, action, or command. | Configure the supported changelog reusable workflow or an identifiable alternative check. A workflow name alone is insufficient. |
+| Dependabot for GitHub Actions | Whether Dependabot configuration contains the github-actions ecosystem. | Include a github-actions update entry in .github/dependabot.yml or .yaml. |
+
+**Results:** green **Compliant** means all applicable requirements are met; red **Non-compliant** means there are confirmed gaps. **Not verified** identifies incomplete or dynamic evidence. A report can include both confirmed gaps and unverified requirements. PowerShell module collections are exempt from unit tests and their Core-version requirement; reports show those rows as **Not applicable**.
+
+Configure required versions in `compliance.required_core_versions` and explicit PowerShell exemptions in `compliance.powershell_repositories` in config/repos.json. All other repositories use the standard profile. Applicability is an explicit policy choice, rather than a guess based on the repository's dominant language.
+
+The scanner follows public reusable workflows one level and local composite actions up to two levels. It resolves supported flat/object matrices and includes/excludes. Versions extracted from content-actions extra_matrix_entries are identified as inferred. Development versions do not replace required releases. Unresolved runtime coverage and Azure template-based testing remain Not verified when the evidence cannot establish the requirement. Azure root scripts can provide test-configuration evidence; Azure execution results and arbitrary shell/Makefile execution are not inspected. Repository content is parsed as data and never executed.
+
+Compliance describes **configuration**, separately from the workflow execution results shown in Repositories. Source links identify the inspected revision. Older snapshots without compliance data remain readable and show Not verified until the updated collector runs. Use `?view=compliance` to link directly to this view.

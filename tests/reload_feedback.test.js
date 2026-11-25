@@ -12,7 +12,7 @@ async function dashboard(snapshot, {storedLayout, storageBlocked = false} = {}) 
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
-      value: id === "status" ? "all" : id === "sort" ? "name" : id === "triage" ? defaultTriage : "",
+      value: ["status", "compliance-status"].includes(id) ? "all" : id === "sort" ? "name" : id === "triage" ? defaultTriage : "",
       hidden: false, textContent: "", innerHTML: "", disabled: false,
       attributes: new Map(), listeners: new Map(), querySelectorAll: () => [], classList: {toggle() {}},
       setAttribute(name, value) { this.attributes.set(name, value); },
@@ -20,7 +20,7 @@ async function dashboard(snapshot, {storedLayout, storageBlocked = false} = {}) 
     });
     return elements.get(id);
   };
-  const viewButtons = ["repositories", "issues"].map(mode => {
+  const viewButtons = ["repositories", "issues", "compliance"].map(mode => {
     const button = element(mode + "-tab");
     button.dataset = {view: mode};
     return button;
@@ -213,4 +213,50 @@ test("New issues opens all recent issues even after visiting the triage queue", 
   app.element("issues-tab").listeners.get("click")();
   assert.equal(app.element("triage").value, "all");
   assert.equal(app.element("shown-count").textContent, "2 matching issues · opened in the past 7 days");
+});
+
+test("compliance has its own grouped view, summary counts, and status filter", async () => {
+  const data = snapshot();
+  data.groups = ["VMware"];
+  data.repositories = ["compliant", "non_compliant", "unknown"].map((state, index) => ({
+    name: "repo" + index, full_name: "example/repo" + index, url: "https://github.com/example/repo" + index,
+    group: "VMware", compliance: {state, checks: [{id: "S2", title: "Certification", status: state === "compliant" ? "pass" : state === "unknown" ? "unknown" : "fail"}], required_core_versions: ["2.22"]},
+  }));
+  const app = await dashboard(data, {storedLayout: "tiles"});
+  app.element("compliance-tab").listeners.get("click")();
+  assert.equal(app.element("compliance-list").hidden, false);
+  assert.equal(app.element("repo-list").hidden, true);
+  assert.equal(app.element("layout-toggle").hidden, true);
+  assert.equal(app.element("compliance-passed").textContent, 1);
+  assert.equal(app.element("compliance-failed").textContent, 1);
+  assert.equal(app.element("compliance-unknown").textContent, 1);
+  assert.match(app.element("compliance-list").innerHTML, /VMware compliance/);
+  assert.equal((app.element("compliance-list").innerHTML.match(/data-compliance-report=/g) || []).length, 3);
+  app.element("compliance-status").value = "non_compliant";
+  app.element("compliance-status").listeners.get("change")();
+  assert.equal((app.element("compliance-list").innerHTML.match(/data-compliance-report=/g) || []).length, 1);
+  assert.match(app.element("compliance-list").innerHTML, /example\/repo1/);
+  app.element("repositories-tab").listeners.get("click")();
+  assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
+  assert.equal(app.element("compliance-list").hidden, true);
+});
+
+test("older snapshots show unverified compliance instead of green or missing checks", async () => {
+  const data = snapshot();
+  data.repositories = [{name: "legacy", full_name: "example/legacy", url: "https://github.com/example/legacy"}];
+  const app = await dashboard(data);
+  app.element("compliance-tab").listeners.get("click")();
+  assert.equal(app.element("compliance-unknown").textContent, 1);
+  assert.equal(app.element("compliance-passed").textContent, 0);
+  assert.match(app.element("compliance-list").innerHTML, /Not verified/);
+  assert.match(app.element("compliance-list").innerHTML, /Collect a new snapshot/);
+});
+
+test("compliance row escapes repository metadata and includes explicit badge text", async () => {
+  const app = await dashboard(snapshot());
+  app.context.reportRepo = {name: '<script>alert(1)</script>', full_name: 'example/repo', url: 'https://github.com/example/repo', compliance: {state: 'non_compliant', checks: [{id: 'S2', title: '<img src=x>', status: 'fail'}]}};
+  const markup = vm.runInContext('complianceRow(reportRepo)', app.context);
+  assert.doesNotMatch(markup, /<script>|<img src=x>/);
+  assert.match(markup, /Non-compliant/);
+  assert.match(markup, /&lt;img src=x&gt;/);
 });
