@@ -8,8 +8,10 @@ from pathlib import PurePosixPath
 import yaml
 
 if __package__:
+    from .azure_ci import AzureTrace
     from .compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 else:
+    from azure_ci import AzureTrace
     from compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 
 DEFAULT_CORE = ["2.18", "2.20", "2.21", "2.22"]
@@ -118,6 +120,8 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         cache = api.compatibility_cache = {}
     visited = set()
     action_visited = set()
+    providers, integration_modes = [], set()
+    check_notes = {key: [] for key in STANDARD_TITLES}
 
     def read(owner, path, revision, errors):
         path = str(PurePosixPath(path))
@@ -152,8 +156,11 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
             errors.append(f"Could not parse {path}")
             return {}
 
-    def record(standard, owner, path, revision, label):
+    def record(standard, owner, path, revision, label, provider="github_actions", chain=None):
         item = {"url": source_url(owner, revision, path), "label": label}
+        item["provider"] = provider
+        if chain:
+            item["chain"] = [{"url": source_url(owner, revision, part), "label": part} for part in chain]
         if item not in evidence[standard]:
             evidence[standard].append(item)
 
@@ -176,6 +183,7 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
             dynamic = True
         if integration_job:
             record("S4", owner, path, revision, "Content-actions integration workflow")
+            integration_modes.add("integration")
         for row in rows:
             raw_inputs = job.get("with", {})
             inputs = {key: resolve(value, row, inherited) for key, value in raw_inputs.items()} if isinstance(raw_inputs, dict) else {}
@@ -206,9 +214,11 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                             inspect_job({"steps": runs.get("steps", [])}, owner, action_path, revision, nested_inputs, depth + 1)
                         else:
                             test_uncertainty.append(f"Local action could not be inspected statically: {action_path}")
-                for mode, standard in (("units", "S3"), ("integration", "S4")):
-                    if (action == "ansible-community/ansible-test-gh-action" and kind == mode) or command_test(text, mode):
+                for mode, standard in (("units", "S3"), ("integration", "S4"), ("windows-integration", "S4"), ("network-integration", "S4")):
+                    if (action == "ansible-community/ansible-test-gh-action" and kind == mode and mode in {"units", "integration"}) or command_test(text, mode):
                         record(standard, owner, path, revision, f"Configured {mode} test job")
+                        if standard == "S4":
+                            integration_modes.add(mode)
                         if mode == "units":
                             unit_steps.append(step)
                 action_name = action.rsplit("/", 1)[-1].lower()
@@ -278,27 +288,66 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         for job in data.get("jobs", {}).values() if isinstance(data.get("jobs"), dict) else []:
             inspect_job(job, owner, path, revision, resolved, depth)
 
-    if workflows is None:
-        workflow_errors.append("Workflow inventory unavailable")
-    for workflow in workflows or []:
-        if workflow.get("state") == "active" and str(workflow.get("path", "")).startswith(".github/workflows/"):
-            scan(slug, workflow["path"], ref)
-    # Azure scripts are configuration evidence, not Azure execution results.
-    for path in (".azure-pipelines/azure-pipelines.yml", "azure-pipelines.yml"):
-        data = parse(slug, path, ref, workflow_errors)
-        def azure_walk(node):
-            if isinstance(node, dict) and enabled(node):
-                if isinstance(node.get("template"), str):
-                    test_uncertainty.append("Azure template-based test configuration requires further verification")
-                if commands(node):
-                    inspect_job({"steps": [node]}, slug, path, ref)
-                for value in node.values():
-                    if isinstance(value, (dict, list)):
-                        azure_walk(value)
-            elif isinstance(node, list):
-                for item in node:
-                    azure_walk(item)
-        azure_walk(data)
+    # Configuration discovery is independent of the Actions execution inventory:
+    # disabled/unregistered workflow files still describe configured standards.
+    paths, tree_complete = set(), False
+    try:
+        tree_key = (slug, ref, "ci_tree")
+        if tree_key not in cache:
+            tree = api.data(f"/repos/{slug}/git/trees/{ref}", {"recursive": "1"})
+            if not isinstance(tree, dict) or not isinstance(tree.get("tree"), list) or tree.get("truncated"):
+                raise ValueError("Incomplete repository tree")
+            cache[tree_key] = [item["path"] for item in tree["tree"] if item.get("type") == "blob"]
+        paths.update(cache[tree_key])
+        tree_complete = True
+    except (RuntimeError, ValueError, KeyError):
+        workflow_errors.append("Repository CI file discovery unavailable or incomplete")
+    github_paths = {path for path in paths if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path)}
+    github_paths.update(workflow["path"] for workflow in workflows or []
+                        if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", str(workflow.get("path", ""))))
+    if github_paths:
+        disabled = [workflow for workflow in workflows or [] if workflow.get("path") in github_paths
+                    and workflow.get("state") not in {None, "active"}]
+        notes = [f"{workflow['path']}: {workflow['state']} (configuration retained; workflow is not enabled)." for workflow in disabled]
+        if workflows is None:
+            notes.append("GitHub workflow enablement could not be retrieved.")
+        providers.append({"id": "github_actions", "name": "GitHub Actions", "notes": notes,
+                          "sources": [{"url": source_url(slug, ref, path), "label": path} for path in sorted(github_paths)]})
+    for path in sorted(github_paths):
+        scan(slug, path, ref)
+
+    # Only recognized pipeline roots are entry points; arbitrary scripts and
+    # unreferenced templates never count as configured CI jobs.
+    azure_paths = {path for path in paths if re.fullmatch(r"(?:.*/)?azure-pipelines(?:[._-][\w.-]+)?\.ya?ml", path)
+                   and "templates" not in PurePosixPath(path).parts}
+    if not tree_complete:
+        azure_paths.update((".azure-pipelines/azure-pipelines.yml", ".azure-pipelines/azure-pipelines.yaml", "azure-pipelines.yml", "azure-pipelines.yaml"))
+    azure_errors = []
+    trace = AzureTrace(lambda path: read(slug, path, ref, azure_errors))
+    roots = []
+    for path in sorted(azure_paths):
+        if read(slug, path, ref, azure_errors) is not None:
+            roots.append(path)
+            trace.pipeline(path)
+    if roots:
+        providers.append({"id": "azure_pipelines", "name": "Azure Pipelines", "notes": trace.notes + azure_errors,
+                          "sources": [{"url": source_url(slug, ref, path), "label": path} for path in roots]})
+    test_uncertainty.extend(trace.notes + azure_errors)
+    for hit in trace.hits:
+        standard = {"units": "S3", "integration": "S4", "changelog": "S6"}[hit["kind"]]
+        record(standard, slug, hit["path"], ref, f"Azure invocation resolved: {hit['command']}", "azure_pipelines", hit["chain"])
+        if standard == "S3":
+            tested.update(hit["versions"])
+            record("S5", slug, hit["path"], ref, "Azure unit-test Core configuration", "azure_pipelines", hit["chain"])
+        elif standard == "S4":
+            integration_modes.add(hit["mode"])
+    if evidence["S4"]:
+        check_notes["S4"].append("Integration configuration detected; execution and target selection remain unverified.")
+        if powershell and "windows-integration" not in integration_modes:
+            check_notes["S4"].append("Windows module coverage requires verification: detected integration mode does not establish windows-integration coverage.")
+    if roots and trace.notes:
+        for standard in ("S3", "S4", "S5"):
+            check_notes[standard].append("Some Azure invocation paths remain unresolved; see CI provider notes. Positive evidence from either provider is retained.")
 
     dependabot_errors, dependabot = [], {}
     dependabot_path = ".github/dependabot.yml"
@@ -343,11 +392,13 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
             observed += " " + "; ".join(dict.fromkeys(errors)) + "."
         if powershell and standard in {"S3", "S5"}:
             status, observed = "not_applicable", "Exempt: configured as a PowerShell module collection."
+            check_notes[standard] = []
         checks.append({"id": standard, "title": title, "status": status, "observed": observed,
                        "remediation": remediation[standard] if status in {"fail", "unknown"} else "",
-                       "confidence": confidence, "sources": evidence[standard]})
+                       "confidence": confidence, "sources": evidence[standard], "notes": check_notes[standard]})
     statuses = {check["status"] for check in checks}
     state = "non_compliant" if "fail" in statuses else "unknown" if "unknown" in statuses else "compliant"
     return {"state": state, "profile": "powershell" if powershell else "standard",
             "required_core_versions": required, "checks": checks, "basis": "default_branch_configuration",
-            "commit_sha": head_sha, "missing_versions": missing if not powershell else []}
+            "commit_sha": head_sha, "missing_versions": missing if not powershell else [],
+            "providers": providers, "discovery_complete": tree_complete, "integration_modes": sorted(integration_modes)}

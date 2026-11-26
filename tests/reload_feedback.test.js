@@ -260,3 +260,23 @@ test("compliance row escapes repository metadata and includes explicit badge tex
   assert.match(markup, /Non-compliant/);
   assert.match(markup, /&lt;img src=x&gt;/);
 });
+
+test("compliance explains mixed providers, enablement, and linked Azure invocation evidence safely", async () => {
+  const app = await dashboard(snapshot());
+  app.context.providerReport = {providers: [
+    {name: "GitHub Actions", notes: ["disabled_inactivity <script>"], sources: []},
+    {name: "Azure Pipelines", notes: [], sources: []},
+  ]};
+  const providers = vm.runInContext('complianceProviders(providerReport)', app.context);
+  assert.match(providers, /GitHub Actions \+ Azure Pipelines/);
+  assert.match(providers, /disabled_inactivity &lt;script&gt;/);
+  app.context.check = {sources: [{provider: "azure_pipelines", url: "https://github.com/example/repo/blob/head/windows.sh", label: "Resolved command", chain: [
+    {url: "https://github.com/example/repo/blob/head/azure-pipelines.yml", label: "azure-pipelines.yml"},
+    {url: "https://github.com/example/repo/blob/head/windows.sh", label: "windows.sh<script>"},
+  ]}]};
+  const sources = vm.runInContext('complianceEvidence(check)', app.context);
+  assert.match(sources, /Azure invocation chain/);
+  assert.match(sources, /Azure source 1/);
+  assert.match(sources, /windows.sh&lt;script&gt;/);
+  assert.doesNotMatch(sources, /<script>/);
+});

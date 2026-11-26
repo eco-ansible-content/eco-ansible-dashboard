@@ -358,6 +358,11 @@ html:has(.repository-dialog[open]) { overflow: hidden; }
 .compliance-report-table tbody th p { font-weight: 400; margin-bottom: 0; }
 .compliance-report-table td p:first-child { margin-top: 0; }
 .compliance-report-table .sources:empty { display: none; }
+.compliance-providers { margin-bottom: 24px; overflow-wrap: anywhere; }
+.compliance-evidence { margin: 12px 0; font-size: 14px; }
+.compliance-evidence summary { color: var(--accent); cursor: pointer; width: fit-content; }
+.compliance-evidence ol, .compliance-evidence ul { padding-inline-start: 24px; }
+.compliance-evidence li { margin-block: 8px; overflow-wrap: anywhere; }
 .compliance-remediation strong { color: var(--ink); font-weight: 500; }
 @media (max-width: 1050px) {
   .compliance-columns { display: none; }
