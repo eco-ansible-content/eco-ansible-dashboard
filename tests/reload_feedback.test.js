@@ -220,7 +220,7 @@ test("compliance has its own grouped view, summary counts, and status filter", a
   data.groups = ["VMware"];
   data.repositories = ["compliant", "non_compliant", "unknown"].map((state, index) => ({
     name: "repo" + index, full_name: "example/repo" + index, url: "https://github.com/example/repo" + index,
-    group: "VMware", compliance: {state, checks: [{id: "S2", title: "Certification", status: state === "compliant" ? "pass" : state === "unknown" ? "unknown" : "fail"}], required_core_versions: ["2.22"]},
+    group: "VMware", compliance: {state, checks: [{id: "certification", title: "Certification", status: state === "compliant" ? "pass" : state === "unknown" ? "unknown" : "fail"}], required_core_versions: ["2.22"]},
   }));
   const app = await dashboard(data, {storedLayout: "tiles"});
   app.element("compliance-tab").listeners.get("click")();
@@ -254,7 +254,7 @@ test("older snapshots show unverified compliance instead of green or missing che
 
 test("compliance row escapes repository metadata and includes explicit badge text", async () => {
   const app = await dashboard(snapshot());
-  app.context.reportRepo = {name: '<script>alert(1)</script>', full_name: 'example/repo', url: 'https://github.com/example/repo', compliance: {state: 'non_compliant', checks: [{id: 'S2', title: '<img src=x>', status: 'fail'}]}};
+  app.context.reportRepo = {name: '<script>alert(1)</script>', full_name: 'example/repo', url: 'https://github.com/example/repo', compliance: {state: 'non_compliant', checks: [{id: 'certification', title: '<img src=x>', status: 'fail'}]}};
   const markup = vm.runInContext('complianceRow(reportRepo)', app.context);
   assert.doesNotMatch(markup, /<script>|<img src=x>/);
   assert.match(markup, /Non-compliant/);
@@ -279,4 +279,29 @@ test("compliance explains mixed providers, enablement, and linked Azure invocati
   assert.match(sources, /Azure source 1/);
   assert.match(sources, /windows.sh&lt;script&gt;/);
   assert.doesNotMatch(sources, /<script>/);
+});
+
+test("centralized workflow chains retain a GitHub label and escape shared-workflow text", async () => {
+  const app = await dashboard(snapshot());
+  app.context.check = {sources: [{provider: "github_actions", url: "https://github.com/example/repo/blob/head/ci.yml", label: "Centralized certification", chain_label: "Reusable workflow chain", chain: [
+    {url: "https://github.com/example/repo/blob/head/ci.yml", label: "Caller"},
+    {url: "https://github.com/eco-ansible-content/collections-standards/blob/pin/.github/workflows/certification.yml", label: "certification.yml@pin<script>"},
+  ]}]};
+  const sources = vm.runInContext('complianceEvidence(check)', app.context);
+  assert.match(sources, /Reusable workflow chain/);
+  assert.match(sources, /GitHub source 1/);
+  assert.match(sources, /certification.yml@pin&lt;script&gt;/);
+  assert.doesNotMatch(sources, /Azure invocation chain|<script>/);
+});
+
+test("requirement descriptions work with descriptive and older snapshot identifiers", async () => {
+  const app = await dashboard(snapshot());
+  for (const id of ['certification', 'older-identifier']) {
+    app.context.check = {id, title: 'Collection certification'};
+    assert.match(vm.runInContext('complianceRequirement(check)', app.context), /centralized certification/);
+  }
+  app.context.check = {id: 'unit_core_versions', title: 'Unit-test Ansible Core versions', basis: 'centralized_workflow'};
+  const requirement = vm.runInContext('complianceRequirement(check)', app.context);
+  assert.match(requirement, /maintained by the shared units workflow/);
+  assert.doesNotMatch(requirement, /must cover/);
 });

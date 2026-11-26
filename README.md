@@ -165,15 +165,15 @@ In Tiles, choose Floating window or In-tile panel for repository details. Both u
 
 ## Compliance view
 
-The Compliance tab checks repository CI configuration against the **ci-standards-collection-developer** reference. It follows the same category grouping as Repositories and provides search, domain/status filters, and sorting. Each repository has a View report button that opens a table with **Requirement**, **Current status**, and **Meets standard**, including evidence links and suggested fixes.
+The Compliance tab evaluates the dashboard's configured CI requirements, accepting collection-managed GitHub Actions, Azure Pipelines, and centralized workflows from [collections-standards](https://github.com/eco-ansible-content/collections-standards). It follows the same category grouping as Repositories and provides search, domain/status filters, and sorting. Each repository has a View report button that opens a table with **Requirement**, **Current status**, and **Meets standard**, including evidence links and suggested fixes.
 
 | What is tracked | What the report shows | Requirement |
 | --- | --- | --- |
-| Collection certification | Whether a job calls the partner certification checker; source workflow link. | Invoke the partner certification reusable workflow at any ref. |
-| Unit tests | Whether an accepted unit-test action, reusable workflow, or command is configured. | Use ansible-test-gh-action with testing-type: units, content-actions unit.yaml, make units, or ansible-test units. |
-| Unit-test Ansible Core versions | Detected versions, such as `stable-2.16, stable-2.18, stable-2.20`, plus any missing required versions. This example illustrates the display format. | Cover all required versions: **stable-2.18, stable-2.20, stable-2.21, stable-2.22**. Integration/sanity versions do not satisfy this unit-test requirement. |
+| Collection certification | Whether a job calls centralized certification or the partner certification checker; source workflow links. | Call collections-standards certification.yml or invoke the partner certification reusable workflow. |
+| Unit tests | Whether an accepted unit-test action, reusable workflow, or command is configured. | Call collections-standards units.yml, or use ansible-test-gh-action with testing-type: units, content-actions unit.yaml, make units, or ansible-test units. |
+| Unit-test Ansible Core versions | For collection-managed tests: detected versions and any missing required versions. For shared units: the version policy is managed centrally, with detected matrix versions shown as supporting information. | Call the matching shared units workflow, or cover **stable-2.18, stable-2.20, stable-2.21, stable-2.22** locally. Integration/sanity versions do not satisfy a local unit-test requirement. |
 | Integration tests | Detected testing mode and provider; source links and resolved Azure invocation chains. Execution and target coverage remain unverified. | Use an accepted action, reusable workflow, make integration, or ansible-test integration/windows-integration/network-integration. No specific Core-version set is required. |
-| Changelog fragment check | The detected changelog validation workflow, action, or command. | Configure the supported changelog reusable workflow or an identifiable alternative check. A workflow name alone is insufficient. |
+| Changelog fragment check | The detected changelog validation workflow, action, or command. | Call collections-standards changelog.yml, configure the supported changelog reusable workflow, or use an identifiable alternative check. A workflow name alone is insufficient. |
 | Dependabot for GitHub Actions | Whether Dependabot configuration contains the github-actions ecosystem. | Include a github-actions update entry in .github/dependabot.yml or .yaml. |
 
 **Results:** green **Compliant** means all applicable requirements are met; red **Non-compliant** means there are confirmed gaps. **Not verified** identifies incomplete or dynamic evidence. A report can include both confirmed gaps and unverified requirements. PowerShell module collections are exempt from unit tests and their Core-version requirement; reports show those rows as **Not applicable**.
@@ -181,6 +181,27 @@ The Compliance tab checks repository CI configuration against the **ci-standards
 Configure required versions in `compliance.required_core_versions` and explicit PowerShell exemptions in `compliance.powershell_repositories` in config/repos.json. All other repositories use the standard profile. Applicability is an explicit policy choice, rather than a guess based on the repository's dominant language.
 
 **CI providers are discovered per repository**, independently of domain or PowerShell exemptions. A repository can use GitHub Actions, Azure Pipelines, or both; reports identify the detected providers. Positive evidence from either provider satisfies the relevant configuration check even when another provider has unresolved paths.
+
+**Centralized workflows are an additional accepted route through GitHub Actions.** The scanner recognizes enabled job-level `uses:` calls to `eco-ansible-content/collections-standards/.github/workflows/…@ref`, verifies that the target is a public reusable workflow at that exact ref, and records caller/shared-workflow evidence links and whether the ref is a full SHA pin. SHA, tag, and branch refs are supported; release SHA pins plus collection-local Dependabot are recommended by the central repository. Missing or unreadable targets remain **Not verified**. Merely mentioning the repository, using an unrelated workflow, or placing a reusable workflow in step-level `uses:` does not grant centralized compliance.
+
+Each caller names the counterpart that satisfies its requirement:
+
+```yaml
+jobs:
+  certification:
+    uses: eco-ansible-content/collections-standards/.github/workflows/certification.yml@262daf453f9213ba9761dfa54624be8b9ed41555 # 0.0.2
+```
+
+The shared workflow must declare `on: workflow_call`. A reusable-workflow job uses `jobs.<job>.uses` and cannot also contain `steps` or `runs-on`. The caller filename and job ID may differ: `changelog.yaml` can call the shared `changelog.yml`. The **target workflow** determines which requirement passes. A call to shared changelog cannot satisfy certification, and a pointer to the `.github` directory alone is insufficient. The two-character `@26` example does not resolve in the central repository; use the full release SHA above, or an existing tag/branch.
+
+| Central workflow | Effect on current dashboard checks |
+| --- | --- |
+| `certification.yml` | Satisfies collection certification. |
+| `units.yml` | Satisfies unit tests and delegates Core-version policy to the shared workflow. Detected matrix versions remain visible as supporting information. |
+| `changelog.yml` | Satisfies changelog fragment validation. |
+| `docs-lint.yml`, `sonarcloud.yml` | Adoption is shown in CI provider sources and notes; these do not grant a pass for another requirement. |
+
+Integration testing and Dependabot still require collection-local evidence. PowerShell exemptions remain unchanged. This is additive support for the existing dashboard policy: the newer [central developer guide](https://github.com/eco-ansible-content/collections-standards/blob/main/ci-standards-collection-developer.md) also prescribes centralized-only workflows, docs lint, SonarCloud for Python collections, and a minimum `requires_ansible` floor. Those additional policy requirements are not yet enforced by this dashboard.
 
 GitHub configuration discovery reads `.github/workflows/*.yml` and `*.yaml` at the scanned commit, including files omitted from the active Actions inventory. Disabled workflows still count as configuration, with their current enablement state reported separately under CI provider sources and notes. This does not imply they will run. The scanner follows public reusable workflows one level and local composite actions up to two levels. It resolves supported flat/object matrices and includes/excludes. Versions extracted from content-actions extra_matrix_entries are identified as inferred. Development versions do not replace required releases.
 

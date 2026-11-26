@@ -1,4 +1,4 @@
-"""Evaluate S2–S7 from public CI configuration, without executing repository code."""
+"""Evaluate collection CI requirements from public configuration, without executing repository code."""
 import base64
 import itertools
 import json
@@ -16,11 +16,18 @@ else:
 
 DEFAULT_CORE = ["2.18", "2.20", "2.21", "2.22"]
 STANDARD_TITLES = {
-    "S2": "Collection certification", "S3": "Unit tests", "S4": "Integration tests",
-    "S5": "Unit-test Ansible Core versions", "S6": "Changelog fragment check",
-    "S7": "Dependabot for GitHub Actions",
+    "certification": "Collection certification", "unit_tests": "Unit tests", "integration_tests": "Integration tests",
+    "unit_core_versions": "Unit-test Ansible Core versions", "changelog": "Changelog fragment check",
+    "dependabot": "Dependabot for GitHub Actions",
 }
 EXPRESSION = re.compile(r"\$\{\{\s*(matrix|inputs)\.([\w.-]+)\s*\}\}")
+STANDARDS_REPOSITORY = "eco-ansible-content/collections-standards"
+# These are accepted entry points, not a blanket approval of any file in the
+# central repository. Docs/Sonar adoption is recorded without adding new policy.
+CENTRAL_WORKFLOWS = {
+    "certification.yml": ("certification",), "units.yml": ("unit_tests", "unit_core_versions"), "changelog.yml": ("changelog",),
+    "docs-lint.yml": (), "sonarcloud.yml": (),
+}
 
 
 def validate_policy(policy):
@@ -122,6 +129,7 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
     action_visited = set()
     providers, integration_modes = [], set()
     check_notes = {key: [] for key in STANDARD_TITLES}
+    standards_workflows, github_chains, centrally_managed = [], {}, set()
 
     def read(owner, path, revision, errors):
         path = str(PurePosixPath(path))
@@ -159,8 +167,12 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
     def record(standard, owner, path, revision, label, provider="github_actions", chain=None):
         item = {"url": source_url(owner, revision, path), "label": label}
         item["provider"] = provider
+        if chain is None and provider == "github_actions":
+            chain = github_chains.get((owner, path, revision))
         if chain:
-            item["chain"] = [{"url": source_url(owner, revision, part), "label": part} for part in chain]
+            item["chain"] = [part if isinstance(part, dict) else {"url": source_url(owner, revision, part), "label": part} for part in chain]
+            if provider == "github_actions":
+                item["chain_label"] = "Reusable workflow chain"
         if item not in evidence[standard]:
             evidence[standard].append(item)
 
@@ -172,17 +184,25 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         rows, unresolved = matrix_rows(job)
         steps = [step for step in job.get("steps", []) if enabled(step)] if isinstance(job.get("steps", []), list) else []
         used = str(job.get("uses", ""))
+        central_prefix = STANDARDS_REPOSITORY + "/.github/workflows/"
+        if used.lower().startswith(central_prefix):
+            pointer = re.fullmatch(r"[\w.-]+/[\w.-]+/\.github/workflows/[\w.-]+\.ya?ml@(\S+)", used)
+            invalid = any(key in job for key in ("steps", "runs-on")) or not pointer or "${{" in used or (
+                pointer and pointer[1].startswith(("refs/heads/", "refs/tags/")))
+            if invalid:
+                workflow_errors.append("Invalid centralized workflow call: use jobs.<job>.uses with a workflow file and literal ref, without steps or runs-on.")
+                return
         if re.fullmatch(r"ansible-collections/partner-certification-checker/\.github/workflows/certification-reusable\.ya?ml@.+", used):
-            record("S2", owner, path, revision, "Partner certification checker")
+            record("certification", owner, path, revision, "Partner certification checker")
         if re.fullmatch(r"(?:ansible-network/github_actions|ansible/ansible-content-actions)/\.github/workflows/changelog\.ya?ml@.+", used):
-            record("S6", owner, path, revision, "Changelog reusable workflow")
+            record("changelog", owner, path, revision, "Changelog reusable workflow")
         units_job = bool(re.fullmatch(r"ansible/ansible-content-actions/\.github/workflows/unit\.ya?ml@.+", used))
         integration_job = bool(re.fullmatch(r"ansible/ansible-content-actions/\.github/workflows/integration\.ya?ml@.+", used))
         if units_job:
-            record("S3", owner, path, revision, "Content-actions unit workflow")
+            record("unit_tests", owner, path, revision, "Content-actions unit workflow")
             dynamic = True
         if integration_job:
-            record("S4", owner, path, revision, "Content-actions integration workflow")
+            record("integration_tests", owner, path, revision, "Content-actions integration workflow")
             integration_modes.add("integration")
         for row in rows:
             raw_inputs = job.get("with", {})
@@ -214,21 +234,21 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                             inspect_job({"steps": runs.get("steps", [])}, owner, action_path, revision, nested_inputs, depth + 1)
                         else:
                             test_uncertainty.append(f"Local action could not be inspected statically: {action_path}")
-                for mode, standard in (("units", "S3"), ("integration", "S4"), ("windows-integration", "S4"), ("network-integration", "S4")):
+                for mode, standard in (("units", "unit_tests"), ("integration", "integration_tests"), ("windows-integration", "integration_tests"), ("network-integration", "integration_tests")):
                     if (action == "ansible-community/ansible-test-gh-action" and kind == mode and mode in {"units", "integration"}) or command_test(text, mode):
                         record(standard, owner, path, revision, f"Configured {mode} test job")
-                        if standard == "S4":
+                        if standard == "integration_tests":
                             integration_modes.add(mode)
                         if mode == "units":
                             unit_steps.append(step)
                 action_name = action.rsplit("/", 1)[-1].lower()
                 if "changelog" in action_name and re.search(r"(?:^|[-_])(?:check(?:er)?|validate|lint)(?:[-_]|$)", action_name):
-                    record("S6", owner, path, revision, "Changelog action")
+                    record("changelog", owner, path, revision, "Changelog action")
                 if re.search(r"(?:^|[;&|\n])\s*(?:antsibull-changelog\s+lint\b|make\s+changelog[-_]?(?:check|lint)\b|(?:python[\d.]*\s+)?[^\s;|]*(?:check[-_]changelog|changelog[-_]check)[^\s;|]*)", text, re.I):
-                    record("S6", owner, path, revision, "Changelog validation command")
+                    record("changelog", owner, path, revision, "Changelog validation command")
             if units_job or unit_steps:
                 dynamic = dynamic or unresolved
-                # Only bindings from jobs that actually run units contribute to S5.
+                # Only bindings from jobs that actually run units contribute to unit-test Core coverage.
                 nodes = [job.get("env", {})]
                 if units_job:
                     nodes.append(job.get("with", {}))
@@ -252,9 +272,11 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                             tested.update(versions(value.get("ansible")))
                 if units_job:
                     inferred.update(re.findall(r"\bunit-py[\d.]+-(2\.\d+)(?![\d.])", str(inputs.get("extra_matrix_entries", ""))))
-                record("S5", owner, path, revision, "Unit-test Core configuration")
+                record("unit_core_versions", owner, path, revision, "Unit-test Core configuration")
             match = REUSABLE.fullmatch(used)
-            if depth == 0 and (match or used.startswith("./.github/workflows/")):
+            central = bool(match and match[1].lower() == STANDARDS_REPOSITORY
+                           and match[2].removeprefix(".github/workflows/") in CENTRAL_WORKFLOWS)
+            if (depth == 0 or central and depth < 3) and (match or used.startswith("./.github/workflows/")):
                 if match:
                     called_owner, called_path, called_ref = match.groups()
                 else:
@@ -270,6 +292,29 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                     if not cache[public_key]:
                         workflow_errors.append("A reusable workflow could not be inspected as public")
                         continue
+                caller_source = {"url": source_url(owner, revision, path), "label": f"{owner}: {path}"}
+                target_source = {"url": source_url(called_owner, called_ref, called_path), "label": f"{called_owner}: {called_path}@{called_ref}"}
+                chain = [*github_chains.get((owner, path, revision), [caller_source]), target_source]
+                github_chains[(called_owner, called_path, called_ref)] = chain
+                if central:
+                    # Verify the exact counterpart/ref. The central workflow
+                    # owns its implementation, including the unit-test matrix.
+                    called = parse(called_owner, called_path, called_ref, workflow_errors)
+                    filename = called_path.removeprefix(".github/workflows/")
+                    triggers = called.get("on", {})
+                    valid = isinstance(triggers, dict) and "workflow_call" in triggers and isinstance(called.get("jobs"), dict) and any(enabled(item) for item in called["jobs"].values())
+                    invocation = {"workflow": filename, "ref": called_ref,
+                                  "status": "verified" if valid else "not_verified",
+                                  "sha_pinned": bool(re.fullmatch(r"[a-fA-F0-9]{40}", called_ref)),
+                                  "caller_url": caller_source["url"], "url": target_source["url"]}
+                    if invocation not in standards_workflows:
+                        standards_workflows.append(invocation)
+                    if not valid:
+                        workflow_errors.append(f"Centralized workflow unavailable or not reusable: {filename}@{called_ref}")
+                        continue
+                    for standard in CENTRAL_WORKFLOWS[filename]:
+                        record(standard, owner, path, revision, f"Centralized standards: {filename}@{called_ref}", chain=chain)
+                        centrally_managed.add(standard)
                 scan(called_owner, called_path, called_ref, inputs, depth + 1)
 
     def scan(owner, path, revision, inputs=None, depth=0):
@@ -315,6 +360,10 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                           "sources": [{"url": source_url(slug, ref, path), "label": path} for path in sorted(github_paths)]})
     for path in sorted(github_paths):
         scan(slug, path, ref)
+    if standards_workflows:
+        github = next(provider for provider in providers if provider["id"] == "github_actions")
+        github["notes"].extend(f"Centralized standards: {item['workflow']}@{item['ref']} ({item['status'].replace('_', ' ')}; {'SHA pinned' if item['sha_pinned'] else 'tag or branch ref'})." for item in standards_workflows)
+        github["sources"].extend({"url": item["url"], "label": f"collections-standards/{item['workflow']}@{item['ref']}"} for item in standards_workflows)
 
     # Only recognized pipeline roots are entry points; arbitrary scripts and
     # unreferenced templates never count as configured CI jobs.
@@ -334,19 +383,19 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                           "sources": [{"url": source_url(slug, ref, path), "label": path} for path in roots]})
     test_uncertainty.extend(trace.notes + azure_errors)
     for hit in trace.hits:
-        standard = {"units": "S3", "integration": "S4", "changelog": "S6"}[hit["kind"]]
+        standard = {"units": "unit_tests", "integration": "integration_tests", "changelog": "changelog"}[hit["kind"]]
         record(standard, slug, hit["path"], ref, f"Azure invocation resolved: {hit['command']}", "azure_pipelines", hit["chain"])
-        if standard == "S3":
+        if standard == "unit_tests":
             tested.update(hit["versions"])
-            record("S5", slug, hit["path"], ref, "Azure unit-test Core configuration", "azure_pipelines", hit["chain"])
-        elif standard == "S4":
+            record("unit_core_versions", slug, hit["path"], ref, "Azure unit-test Core configuration", "azure_pipelines", hit["chain"])
+        elif standard == "integration_tests":
             integration_modes.add(hit["mode"])
-    if evidence["S4"]:
-        check_notes["S4"].append("Integration configuration detected; execution and target selection remain unverified.")
+    if evidence["integration_tests"]:
+        check_notes["integration_tests"].append("Integration configuration detected; execution and target selection remain unverified.")
         if powershell and "windows-integration" not in integration_modes:
-            check_notes["S4"].append("Windows module coverage requires verification: detected integration mode does not establish windows-integration coverage.")
+            check_notes["integration_tests"].append("Windows module coverage requires verification: detected integration mode does not establish windows-integration coverage.")
     if roots and trace.notes:
-        for standard in ("S3", "S4", "S5"):
+        for standard in ("unit_tests", "integration_tests", "unit_core_versions"):
             check_notes[standard].append("Some Azure invocation paths remain unresolved; see CI provider notes. Positive evidence from either provider is retained.")
 
     dependabot_errors, dependabot = [], {}
@@ -359,25 +408,25 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
     updates = dependabot.get("updates", [])
     if any(isinstance(item, dict) and item.get("package-ecosystem") == "github-actions"
            for item in (updates if isinstance(updates, list) else [])):
-        record("S7", slug, dependabot_path, ref, "Dependabot github-actions entry")
+        record("dependabot", slug, dependabot_path, ref, "Dependabot github-actions entry")
 
     remediation = {
-        "S2": "Add a job calling partner-certification-checker/.github/workflows/certification-reusable.yml at a tag or SHA.",
-        "S3": "Add a unit-test job using ansible-test-gh-action, content-actions unit.yaml, make units, or ansible-test units.",
-        "S4": "Add an integration-test job using an accepted action, reusable workflow, make integration, or ansible-test integration.",
-        "S5": "Declare the required Core versions in the unit-test configuration.",
-        "S6": "Add the ansible-network changelog reusable workflow or an identifiable changelog validation action/command.",
-        "S7": "Add a github-actions update entry to .github/dependabot.yml.",
+        "certification": "Call collections-standards/.github/workflows/certification.yml or the partner certification checker.",
+        "unit_tests": "Call collections-standards/.github/workflows/units.yml or configure an accepted unit-test action, workflow, or command.",
+        "integration_tests": "Add an integration-test job using an accepted action, reusable workflow, make integration, or ansible-test integration.",
+        "unit_core_versions": "Declare the required Core versions in the unit-test configuration.",
+        "changelog": "Call collections-standards/.github/workflows/changelog.yml or configure an accepted changelog validation workflow, action, or command.",
+        "dependabot": "Add a github-actions update entry to .github/dependabot.yml.",
     }
     checks = []
     covered = tested | inferred
     missing = [value for value in required if value not in covered]
     for standard, title in STANDARD_TITLES.items():
-        errors = dependabot_errors if standard == "S7" else workflow_errors + (test_uncertainty if standard in {"S3", "S4", "S5"} else [])
+        errors = dependabot_errors if standard == "dependabot" else workflow_errors + (test_uncertainty if standard in {"unit_tests", "integration_tests", "unit_core_versions"} else [])
         status = "pass" if evidence[standard] else "unknown" if errors else "fail"
         observed = "; ".join(dict.fromkeys(item["label"] for item in evidence[standard])) or "No accepted configuration found."
         confidence = "explicit"
-        if standard == "S5":
+        if standard == "unit_core_versions":
             confidence = "inferred" if inferred else "explicit"
             display_version = lambda value: "stable-" + value if value[0].isdigit() else value
             observed = "Unit-test versions: " + (", ".join(display_version(value) for value in sorted(covered, key=lambda value: (not value[0].isdigit(), value))) or "none verified") + "."
@@ -388,17 +437,24 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                 observed += " Some coverage is generated at run time."
             if inferred:
                 observed += " Includes versions inferred from extra_matrix_entries."
+            if standard in centrally_managed:
+                status, confidence = "pass", "delegated"
+                observed = "Core-version coverage is managed by the shared units workflow."
+                if covered:
+                    observed += " Detected versions: " + ", ".join(display_version(value) for value in sorted(covered)) + "."
         if status == "unknown" and errors:
             observed += " " + "; ".join(dict.fromkeys(errors)) + "."
-        if powershell and standard in {"S3", "S5"}:
+        if powershell and standard in {"unit_tests", "unit_core_versions"}:
             status, observed = "not_applicable", "Exempt: configured as a PowerShell module collection."
             check_notes[standard] = []
         checks.append({"id": standard, "title": title, "status": status, "observed": observed,
                        "remediation": remediation[standard] if status in {"fail", "unknown"} else "",
-                       "confidence": confidence, "sources": evidence[standard], "notes": check_notes[standard]})
+                       "confidence": confidence, "basis": "centralized_workflow" if standard in centrally_managed else "configuration",
+                       "sources": evidence[standard], "notes": check_notes[standard]})
     statuses = {check["status"] for check in checks}
     state = "non_compliant" if "fail" in statuses else "unknown" if "unknown" in statuses else "compliant"
     return {"state": state, "profile": "powershell" if powershell else "standard",
             "required_core_versions": required, "checks": checks, "basis": "default_branch_configuration",
-            "commit_sha": head_sha, "missing_versions": missing if not powershell else [],
-            "providers": providers, "discovery_complete": tree_complete, "integration_modes": sorted(integration_modes)}
+            "commit_sha": head_sha, "missing_versions": missing if not powershell and "unit_core_versions" not in centrally_managed else [],
+            "providers": providers, "discovery_complete": tree_complete, "integration_modes": sorted(integration_modes),
+            "standards_workflows": standards_workflows}

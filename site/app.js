@@ -107,7 +107,7 @@ function renderCompliance(all, query, domain) {
   const status = byId("compliance-status").value;
   const rows = all.filter(repo => (!domain || repo.group === domain)
     && (status === "all" || complianceState(repo) === status)
-    && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description || ""} ${(repo.compliance?.checks || []).filter(check => check.status !== "pass").map(check => `${check.id} ${check.title}`).join(" ")}`.toLowerCase().includes(query));
+    && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description || ""} ${(repo.compliance?.checks || []).filter(check => check.status !== "pass").map(check => check.title).join(" ")}`.toLowerCase().includes(query));
   rows.sort((a,b) => {
     const sort = byId("sort").value;
     const order = {non_compliant: 0, unknown: 1, compliant: 2};
@@ -126,9 +126,21 @@ function renderCompliance(all, query, domain) {
 }
 let complianceReturnTarget = null;
 function closeComplianceReport() { byId("compliance-dialog").close(); }
+function complianceRequirement(check, report) {
+  if (check.basis === "centralized_workflow" && check.title === "Unit-test Ansible Core versions") return "Core-version coverage is maintained by the shared units workflow.";
+  const requirements = {
+    "Collection certification": "Use centralized certification or the partner certification checker.",
+    "Unit tests": "Configure centralized or collection-managed unit testing.",
+    "Integration tests": "Configure integration testing; no specific Core version set is required.",
+    "Unit-test Ansible Core versions": `Collection-managed unit tests must cover Core ${(report?.required_core_versions || []).map(value => `stable-${value}`).join(", ")}.`,
+    "Changelog fragment check": "Configure a centralized or collection-managed changelog-fragment check.",
+    "Dependabot for GitHub Actions": "Configure Dependabot updates for github-actions.",
+  };
+  return requirements[check.title] || "";
+}
 function complianceEvidence(check) {
   return `<div class="sources">${(check.sources || []).map((source,index) => link(source.url, `${source.provider === "azure_pipelines" ? "Azure" : "GitHub"} source ${index + 1}`, "", source.label)).join("")}</div>`
-    + (check.sources || []).filter(source => source.chain?.length).map(source => `<details class="compliance-evidence"><summary>Azure invocation chain</summary><ol>${source.chain.map(part => `<li>${link(part.url, part.label)}</li>`).join("")}</ol></details>`).join("");
+    + (check.sources || []).filter(source => source.chain?.length).map(source => `<details class="compliance-evidence"><summary>${escape(source.chain_label || "Azure invocation chain")}</summary><ol>${source.chain.map(part => `<li>${link(part.url, part.label)}</li>`).join("")}</ol></details>`).join("");
 }
 function complianceProviders(report) {
   if (!report?.providers) return "";
@@ -138,8 +150,7 @@ function complianceProviders(report) {
 function openComplianceReport(repo, button) {
   const dialog = byId("compliance-dialog"), report = repo.compliance;
   complianceReturnTarget = button;
-  const requirements = {S2: "Use the partner certification checker.", S3: "Configure unit testing for this collection.", S4: "Configure integration testing; no specific Core version set is required.", S5: `Unit tests must cover Core ${(report?.required_core_versions || []).map(value => `stable-${value}`).join(", ")}.`, S6: "Configure a changelog-fragment check.", S7: "Configure Dependabot updates for github-actions."};
-  const rows = (report?.checks || []).map(check => `<tr><th scope="row">${escape(check.title)}<p>${escape(requirements[check.id] || "")}</p></th><td data-label="Current status"><p>${escape(check.observed)}</p>${(check.notes || []).map(note => `<p class="cell-note">${escape(note)}</p>`).join("")}${check.confidence === "inferred" ? '<p class="cell-note">Evidence: inferred</p>' : ""}${check.remediation ? `<p class="compliance-remediation"><strong>To resolve:</strong> ${escape(check.remediation)}</p>` : ""}${complianceEvidence(check)}</td><td data-label="Meets standard">${complianceBadge(check.status, true)}</td></tr>`).join("");
+  const rows = (report?.checks || []).map(check => `<tr><th scope="row">${escape(check.title)}<p>${escape(complianceRequirement(check, report))}</p></th><td data-label="Current status"><p>${escape(check.observed)}</p>${(check.notes || []).map(note => `<p class="cell-note">${escape(note)}</p>`).join("")}${check.confidence === "inferred" ? '<p class="cell-note">Evidence: inferred</p>' : ""}${check.remediation ? `<p class="compliance-remediation"><strong>To resolve:</strong> ${escape(check.remediation)}</p>` : ""}${complianceEvidence(check)}</td><td data-label="Meets standard">${complianceBadge(check.status, true)}</td></tr>`).join("");
   dialog.innerHTML = `<div class="details-sheet compliance-sheet"><header class="details-sheet-heading"><div><h2 id="compliance-report-title">${escape(repo.display_name || repo.name)}</h2><p>Compliance report · ${report?.profile === "powershell" ? "PowerShell collection" : "Standard profile"}</p></div><button class="details-close" type="button" data-close-compliance aria-label="Close compliance report"><svg class="layout-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button></header>
     <div class="details-sheet-body compliance-report-body" tabindex="0" aria-label="Scrollable compliance report"><div class="compliance-report-intro">${complianceBadge(complianceState(repo))}<p>Checks inspect CI configuration on the default branch, including disabled workflows. GitHub Actions run results are shown in Repositories. Azure execution and test-target coverage are not verified.</p></div>${complianceProviders(report)}${report ? `<table class="compliance-report-table"><caption>Required standards and evidence${report.commit_sha ? ` · commit ${escape(report.commit_sha.slice(0,7))}` : ""}</caption><thead><tr><th scope="col">Requirement</th><th scope="col">Current status</th><th scope="col">Meets standard</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No compliance results in this snapshot. Run a collection with the updated collector to evaluate the requirements.</p>'}</div>
     <footer class="details-sheet-footer">${link(repo.url,"View repository on GitHub")}<button type="button" data-close-compliance>Close report</button></footer></div>`;
@@ -188,7 +199,7 @@ function render() {
   for (const id of ["triage-control", "label-control"]) byId(id).hidden = !isIssues;
   document.querySelectorAll("[data-view]").forEach(button => { const selected = button.dataset.view === view.mode; button.classList.toggle("active", selected); button.setAttribute("aria-pressed", String(selected)); });
   byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "New issues" : "Repository overview";
-  byId("view-description").textContent = isCompliance ? "Required unit-test Core versions: " + (view.snapshot?.repositories.find(repo => repo.compliance)?.compliance.required_core_versions || ["2.18", "2.20", "2.21", "2.22"]).join(", ") + ". PowerShell collections are exempt from unit-test requirements. Open a report for evidence and fixes." : isIssues ? "Open issues created in the past seven days. Triage reasons are shown beside each issue." : "Ansible Core support and CI coverage reflect the current default branch.";
+  byId("view-description").textContent = isCompliance ? "Collection-managed unit tests must cover Core " + (view.snapshot?.repositories.find(repo => repo.compliance)?.compliance.required_core_versions || ["2.18", "2.20", "2.21", "2.22"]).join(", ") + ". Centralized unit workflows manage their own version coverage. PowerShell collections are exempt from unit-test requirements." : isIssues ? "Open issues created in the past seven days. Triage reasons are shown beside each issue." : "Ansible Core support and CI coverage reflect the current default branch.";
   byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : "Health, compatibility, and new issues across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;

@@ -8,6 +8,8 @@ from scripts.compliance import collect_compliance, validate_policy
 SLUG = "example/collection"
 ROOT = ".github/workflows/ci.yml"
 REQUIRED = ["2.18", "2.20", "2.21", "2.22"]
+CENTRAL = "eco-ansible-content/collections-standards"
+CENTRAL_SHA = "262daf453f9213ba9761dfa54624be8b9ed41555"
 
 
 def response(text):
@@ -47,19 +49,139 @@ def unit_workflow(matrix="ansible: [stable-2.18, stable-2.20, stable-2.21, stabl
 """
 
 
+def central_files(units=None):
+    reusable = 'on: {workflow_call: {}}\n'
+    definitions = {
+        "certification.yml": reusable + "jobs: {certification: {steps: [{run: echo centrally-managed-check}]}}",
+        "changelog.yml": reusable + "jobs: {changelog: {uses: 'ansible-network/github_actions/.github/workflows/changelog.yml@pinned'}}",
+        "units.yml": reusable + (units or unit_workflow()),
+        "docs-lint.yml": reusable + "jobs: {lint: {steps: [{run: antsibull-docs lint-collection-docs}]}}",
+        "sonarcloud.yml": reusable + "jobs: {sonar: {steps: [{run: echo analysis}]}}",
+    }
+    return {f"/repos/{CENTRAL}": {"private": False}, **{
+        f"/repos/{CENTRAL}/contents/.github/workflows/{name}": text for name, text in definitions.items()}}
+
+
+def central_caller(*names, ref=CENTRAL_SHA):
+    return 'jobs:\n' + ''.join(f"  call_{index}:\n    uses: {CENTRAL}/.github/workflows/{name}@{ref}\n" for index, name in enumerate(names))
+
+
 class ComplianceTests(unittest.TestCase):
+    def test_central_callers_pass_only_their_corresponding_standards(self):
+        checks, report, api = evaluate(central_caller('certification.yml', 'units.yml', 'changelog.yml'), central_files())
+        for key in ('certification', 'unit_tests', 'unit_core_versions', 'changelog'):
+            self.assertEqual(checks[key]['status'], 'pass')
+            self.assertTrue(any(source.get('chain_label') == 'Reusable workflow chain' for source in checks[key]['sources']))
+        self.assertEqual(checks['integration_tests']['status'], 'fail')
+        self.assertEqual(checks['dependabot']['status'], 'fail')
+        self.assertEqual(len(report['standards_workflows']), 3)
+        self.assertTrue(all(item['sha_pinned'] for item in report['standards_workflows']))
+        calls = [call for call in api.data.call_args_list if f'/repos/{CENTRAL}/contents/' in call.args[0]]
+        self.assertTrue(calls)
+        self.assertTrue(all(call.args[1]['ref'] == CENTRAL_SHA for call in calls))
+
+    def test_central_units_delegates_version_policy_and_reports_the_called_matrix(self):
+        checks, report, _ = evaluate(central_caller('units.yml', ref='0.0.1'), central_files(unit_workflow('ansible: [stable-2.18]')))
+        self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(checks['unit_core_versions']['status'], 'pass')
+        self.assertEqual(checks['unit_core_versions']['basis'], 'centralized_workflow')
+        self.assertEqual(checks['unit_core_versions']['confidence'], 'delegated')
+        self.assertEqual(report['missing_versions'], [])
+        self.assertIn('stable-2.18', checks['unit_core_versions']['observed'])
+        self.assertIn('managed by the shared units workflow', checks['unit_core_versions']['observed'])
+        self.assertFalse(report['standards_workflows'][0]['sha_pinned'])
+        self.assertTrue(any('/0.0.1/' in part['url'] for source in checks['unit_core_versions']['sources'] for part in source.get('chain', [])))
+
+    def test_counterpart_is_determined_by_target_not_the_caller_filename(self):
+        root = central_caller('changelog.yml')
+        files = {**central_files(), f'/repos/{SLUG}/contents/.github/workflows/certification.yml': root}
+        checks, _, _ = evaluate(files=files)
+        self.assertEqual(checks['certification']['status'], 'fail')
+        self.assertEqual(checks['changelog']['status'], 'pass')
+        # A .yaml caller can call a .yml target, and the local job ID is arbitrary.
+        files = {**central_files(), f'/repos/{SLUG}/contents/.github/workflows/changelog.yaml': root}
+        checks, _, _ = evaluate(files=files)
+        self.assertEqual(checks['changelog']['status'], 'pass')
+
+    def test_folder_reference_missing_ref_and_expression_ref_do_not_pass(self):
+        for pointer in (f'{CENTRAL}/.github@main', f'{CENTRAL}/.github/workflows/certification.yml',
+                        f'{CENTRAL}/.github/workflows/certification.yml@',
+                        f'{CENTRAL}/.github/workflows/certification.yml@${{{{ matrix.ref }}}}'):
+            checks, _, _ = evaluate('jobs: {call: {uses: "' + pointer + '"}}', central_files())
+            self.assertNotEqual(checks['certification']['status'], 'pass')
+
+    def test_missing_short_ref_does_not_fall_back_to_main(self):
+        target = f'/repos/{CENTRAL}/contents/.github/workflows/certification.yml'
+        checks, report, api = evaluate(central_caller('certification.yml', ref='26'), {**central_files(), target: APIError(404, 'Invalid ref')})
+        self.assertEqual(checks['certification']['status'], 'unknown')
+        self.assertEqual(report['standards_workflows'][0]['status'], 'not_verified')
+        self.assertFalse(any(call.args[1].get('ref') == 'main' for call in api.data.call_args_list if len(call.args) > 1))
+
+    def test_reports_use_descriptive_identifiers(self):
+        _, report, _ = evaluate()
+        self.assertEqual([check['id'] for check in report['checks']], ['certification', 'unit_tests', 'integration_tests', 'unit_core_versions', 'changelog', 'dependabot'])
+
+    def test_central_branches_and_tags_are_accepted_and_reported(self):
+        for ref in ('main', '0.0.2', 'release/stable', 'v1.0+build'):
+            checks, report, _ = evaluate(central_caller('certification.yml', ref=ref), central_files())
+            self.assertEqual(checks['certification']['status'], 'pass')
+            self.assertEqual(report['standards_workflows'][0]['ref'], ref)
+            self.assertFalse(report['standards_workflows'][0]['sha_pinned'])
+
+    def test_central_docs_or_sonar_are_not_blanket_compliance_approval(self):
+        for name in ('docs-lint.yml', 'sonarcloud.yml'):
+            checks, report, _ = evaluate(central_caller(name), central_files())
+            self.assertTrue(all(check['status'] == 'fail' for check in checks.values()))
+            self.assertEqual(report['standards_workflows'][0]['workflow'], name)
+
+    def test_central_calls_must_be_enabled_job_calls_and_not_step_uses_or_comments(self):
+        reference = f'{CENTRAL}/.github/workflows/certification.yml@{CENTRAL_SHA}'
+        for root in (f'# uses: {reference}\njobs: {{}}', f'jobs: {{call: {{if: false, uses: {reference}}}}}', f'jobs: {{test: {{steps: [{{uses: {reference}}}]}}}}'):
+            checks, report, _ = evaluate(root, central_files())
+            self.assertEqual(checks['certification']['status'], 'fail')
+            self.assertEqual(report['standards_workflows'], [])
+
+    def test_reusable_job_cannot_also_have_steps_or_runs_on(self):
+        reference = f'{CENTRAL}/.github/workflows/certification.yml@{CENTRAL_SHA}'
+        for extra in ('steps: []', 'runs-on: ubuntu-latest'):
+            checks, _, _ = evaluate(f'jobs: {{call: {{uses: {reference}, {extra}}}}}', central_files())
+            self.assertNotEqual(checks['certification']['status'], 'pass')
+
+    def test_unavailable_non_reusable_or_empty_central_target_is_not_green(self):
+        target = f'/repos/{CENTRAL}/contents/.github/workflows/certification.yml'
+        for value in (APIError(404, 'Not found'), APIError(403, 'Denied'), 'jobs: {test: {steps: [{run: echo test}]}}', 'on: {workflow_call: {}}\njobs: {}'):
+            checks, report, _ = evaluate(central_caller('certification.yml'), {**central_files(), target: value})
+            self.assertEqual(checks['certification']['status'], 'unknown')
+            self.assertEqual(report['standards_workflows'][0]['status'], 'not_verified')
+
+    def test_central_standards_can_be_called_through_a_local_wrapper(self):
+        root = 'jobs: {wrapper: {uses: ./.github/workflows/wrapper.yml}}'
+        files = {**central_files(), f'/repos/{SLUG}/contents/.github/workflows/wrapper.yml': central_caller('units.yml')}
+        checks, _, _ = evaluate(root, files)
+        self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(checks['unit_core_versions']['status'], 'pass')
+        self.assertTrue(any(len(source.get('chain', [])) == 3 for source in checks['unit_tests']['sources']))
+
+    def test_complete_centralized_powershell_profile_still_requires_integration_and_dependabot(self):
+        root = central_caller('certification.yml', 'changelog.yml', 'docs-lint.yml') + '  integration:\n    steps: [{run: make integration}]\n'
+        files = {**central_files(), f'/repos/{SLUG}/contents/.github/dependabot.yml': 'updates: [{package-ecosystem: github-actions}]'}
+        checks, report, _ = evaluate(root, files, {'powershell_repositories': [SLUG]})
+        self.assertEqual(report['state'], 'compliant')
+        self.assertEqual(checks['unit_tests']['status'], 'not_applicable')
+        self.assertEqual(checks['unit_core_versions']['status'], 'not_applicable')
+
     def test_workflow_files_are_scanned_without_active_inventory(self):
         workflow = "jobs: {call: {uses: 'ansible-collections/partner-certification-checker/.github/workflows/certification-reusable.yml@v4.0.0'}}"
         for inventory in ([], [{"path": ROOT, "state": "disabled_inactivity"}], None):
             checks, report, _ = evaluate(workflow, workflows=inventory)
-            self.assertEqual(checks["S2"]["status"], "pass")
+            self.assertEqual(checks["certification"]["status"], "pass")
             self.assertEqual(report["providers"][0]["name"], "GitHub Actions")
         self.assertIn("enablement", report["providers"][0]["notes"][0])
 
     def test_arbitrary_yaml_workflow_name_and_certification_job_id(self):
         workflow = "jobs: {call: {uses: 'ansible-collections/partner-certification-checker/.github/workflows/certification-reusable.yml@v4.0.0'}}"
         checks, _, _ = evaluate(files={f"/repos/{SLUG}/contents/.github/workflows/arbitrary.yaml": workflow}, workflows=[])
-        self.assertEqual(checks["S2"]["status"], "pass")
+        self.assertEqual(checks["certification"]["status"], "pass")
 
     def test_mixed_providers_preserve_positive_github_integration(self):
         workflow = """jobs:
@@ -79,26 +201,26 @@ class ComplianceTests(unittest.TestCase):
             "/repos/ansible-collections/partner-certification-checker/contents/.github/workflows/certification-reusable.yml": "jobs: {}",
         }
         checks, report, _ = evaluate(workflow, files, {"powershell_repositories": [SLUG]}, workflows=[])
-        self.assertEqual(checks["S4"]["status"], "pass")
-        self.assertEqual(checks["S3"]["status"], "not_applicable")
+        self.assertEqual(checks["integration_tests"]["status"], "pass")
+        self.assertEqual(checks["unit_tests"]["status"], "not_applicable")
         self.assertEqual({item["id"] for item in report["providers"]}, {"github_actions", "azure_pipelines"})
-        self.assertTrue(any("Windows module coverage" in note for note in checks["S4"]["notes"]))
-        self.assertEqual(checks["S6"]["status"], "fail")
-        self.assertEqual(checks["S7"]["status"], "fail")
-        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["S6", "S7"])
+        self.assertTrue(any("Windows module coverage" in note for note in checks["integration_tests"]["notes"]))
+        self.assertEqual(checks["changelog"]["status"], "fail")
+        self.assertEqual(checks["dependabot"]["status"], "fail")
+        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["changelog", "dependabot"])
 
     def test_azure_provider_is_not_inferred_from_domain_or_exemptions(self):
         tree = {"tree": [{"path": "ci/azure-pipelines-tests.yaml", "type": "blob"}]}
         files = {f"/repos/{SLUG}/contents/ci/azure-pipelines-tests.yaml": "steps: [{bash: ansible-test windows-integration}]"}
         checks, report, _ = evaluate(files=files, workflows=[], tree=tree)
         self.assertEqual([item["id"] for item in report["providers"]], ["azure_pipelines"])
-        self.assertEqual(checks["S4"]["status"], "pass")
-        self.assertNotEqual(checks["S3"]["status"], "not_applicable")
+        self.assertEqual(checks["integration_tests"]["status"], "pass")
+        self.assertNotEqual(checks["unit_tests"]["status"], "not_applicable")
 
     def test_unavailable_or_truncated_file_inventory_does_not_claim_missing(self):
         for tree in (APIError(403, "Denied"), {"tree": [], "truncated": True}):
             checks, _, _ = evaluate(tree=tree)
-            self.assertEqual(checks["S2"]["status"], "unknown")
+            self.assertEqual(checks["certification"]["status"], "unknown")
 
     def test_missing_requirements_are_red_not_green(self):
         checks, result, _ = evaluate()
@@ -107,15 +229,15 @@ class ComplianceTests(unittest.TestCase):
 
     def test_flat_unit_matrix_covers_required_versions(self):
         checks, _, _ = evaluate(unit_workflow())
-        self.assertEqual(checks["S3"]["status"], "pass")
-        self.assertEqual(checks["S5"]["status"], "pass")
+        self.assertEqual(checks["unit_tests"]["status"], "pass")
+        self.assertEqual(checks["unit_core_versions"]["status"], "pass")
 
     def test_object_matrix_and_exclusions(self):
         matrix = "versions: [{python: '3.11', ansible: stable-2.18}, {ansible: stable-2.20}, {ansible: stable-2.21}, {ansible: stable-2.22}]"
         checks, _, _ = evaluate(unit_workflow(matrix, "${{ matrix.versions.ansible }}"))
-        self.assertEqual(checks["S5"]["status"], "pass")
+        self.assertEqual(checks["unit_core_versions"]["status"], "pass")
         checks, result, _ = evaluate(unit_workflow(matrix + ", exclude: [{versions: {ansible: stable-2.22}}]", "${{ matrix.versions.ansible }}"))
-        self.assertEqual(checks["S5"]["status"], "fail")
+        self.assertEqual(checks["unit_core_versions"]["status"], "fail")
         self.assertIn("2.22", result["missing_versions"])
 
     def test_integration_versions_do_not_satisfy_units(self):
@@ -125,20 +247,20 @@ class ComplianceTests(unittest.TestCase):
         with: {testing-type: integration, ansible-core-version: '2.22'}
 """
         checks, result, _ = evaluate(root)
-        self.assertEqual(checks["S4"]["status"], "pass")
+        self.assertEqual(checks["integration_tests"]["status"], "pass")
         self.assertIn("2.22", result["missing_versions"])
-        self.assertEqual(checks["S5"]["status"], "fail")
+        self.assertEqual(checks["unit_core_versions"]["status"], "fail")
 
     def test_devel_and_milestone_do_not_replace_releases(self):
         checks, result, _ = evaluate(unit_workflow("ansible: [stable-2.18, devel, milestone]"))
         self.assertEqual(result["missing_versions"], ["2.20", "2.21", "2.22"])
-        self.assertEqual(checks["S5"]["status"], "fail")
+        self.assertEqual(checks["unit_core_versions"]["status"], "fail")
 
     def test_powershell_exemptions_are_explicit_and_only_units(self):
         checks, _, _ = evaluate(policy={"powershell_repositories": [SLUG]})
-        self.assertEqual(checks["S3"]["status"], "not_applicable")
-        self.assertEqual(checks["S5"]["status"], "not_applicable")
-        self.assertEqual(checks["S4"]["status"], "fail")
+        self.assertEqual(checks["unit_tests"]["status"], "not_applicable")
+        self.assertEqual(checks["unit_core_versions"]["status"], "not_applicable")
+        self.assertEqual(checks["integration_tests"]["status"], "fail")
 
     def test_workflow_names_echoes_comments_and_disabled_steps_are_not_evidence(self):
         root = """name: Units Integration Certification Changelog
@@ -154,7 +276,7 @@ jobs:
     uses: ansible-collections/partner-certification-checker/.github/workflows/certification-reusable.yml@v6
 """
         checks, _, _ = evaluate(root)
-        self.assertTrue(all(checks[key]["status"] == "fail" for key in ("S2", "S3", "S4", "S6")))
+        self.assertTrue(all(checks[key]["status"] == "fail" for key in ("certification", "unit_tests", "integration_tests", "changelog")))
 
     def test_certification_and_changelog_named_reusables(self):
         root = """jobs:
@@ -164,33 +286,33 @@ jobs:
     uses: ansible-network/github_actions/.github/workflows/changelog.yml@main
 """
         checks, _, _ = evaluate(root)
-        self.assertEqual(checks["S2"]["status"], "pass")
-        self.assertEqual(checks["S6"]["status"], "pass")
+        self.assertEqual(checks["certification"]["status"], "pass")
+        self.assertEqual(checks["changelog"]["status"], "pass")
 
     def test_dependabot_requires_actions_ecosystem(self):
         path = f"/repos/{SLUG}/contents/.github/dependabot.yml"
         checks, _, _ = evaluate(files={path: 'version: 2\nupdates: [{package-ecosystem: pip}]'})
-        self.assertEqual(checks["S7"]["status"], "fail")
+        self.assertEqual(checks["dependabot"]["status"], "fail")
         checks, _, _ = evaluate(files={path: 'version: 2\nupdates: [{package-ecosystem: github-actions}]'})
-        self.assertEqual(checks["S7"]["status"], "pass")
+        self.assertEqual(checks["dependabot"]["status"], "pass")
 
     def test_generating_a_release_changelog_is_not_a_fragment_check(self):
         checks, _, _ = evaluate("jobs: {release: {steps: [{uses: 'example/release-changelog-builder@v1'}]}}")
-        self.assertEqual(checks["S6"]["status"], "fail")
+        self.assertEqual(checks["changelog"]["status"], "fail")
         checks, _, _ = evaluate("jobs: {check: {steps: [{uses: 'ansible/ansible-content-actions/.github/actions/ansible_validate_changelog@main'}]}}")
-        self.assertEqual(checks["S6"]["status"], "pass")
+        self.assertEqual(checks["changelog"]["status"], "pass")
 
     def test_read_errors_are_unknown_not_missing(self):
         checks, _, _ = evaluate(files={f"/repos/{SLUG}/contents/{ROOT}": APIError(403, "Denied")})
-        self.assertEqual(checks["S2"]["status"], "unknown")
-        self.assertEqual(checks["S3"]["status"], "unknown")
+        self.assertEqual(checks["certification"]["status"], "unknown")
+        self.assertEqual(checks["unit_tests"]["status"], "unknown")
         checks, _, _ = evaluate(files={f"/repos/{SLUG}/contents/.github/dependabot.yml": APIError(403, "Denied")})
-        self.assertEqual(checks["S7"]["status"], "unknown")
+        self.assertEqual(checks["dependabot"]["status"], "unknown")
 
     def test_runtime_matrix_is_not_claimed_missing_or_complete(self):
         root = unit_workflow().replace('{ansible: [stable-2.18, stable-2.20, stable-2.21, stable-2.22]}', "'${{ fromJSON(needs.setup.outputs.matrix) }}'")
         checks, _, _ = evaluate(root)
-        self.assertEqual(checks["S5"]["status"], "unknown")
+        self.assertEqual(checks["unit_core_versions"]["status"], "unknown")
 
     def test_content_actions_extra_entries_are_marked_inferred(self):
         root = """jobs:
@@ -200,9 +322,9 @@ jobs:
       extra_matrix_entries: '["unit-py3.11-2.18", "unit-py3.13-2.20", "unit-py3.13-2.21", "unit-py3.14-2.22"]'
 """
         checks, _, _ = evaluate(root)
-        self.assertEqual(checks["S3"]["status"], "pass")
-        self.assertEqual(checks["S5"]["status"], "pass")
-        self.assertEqual(checks["S5"]["confidence"], "inferred")
+        self.assertEqual(checks["unit_tests"]["status"], "pass")
+        self.assertEqual(checks["unit_core_versions"]["status"], "pass")
+        self.assertEqual(checks["unit_core_versions"]["confidence"], "inferred")
 
     def test_local_reusable_inputs_and_make_commands(self):
         root = """jobs:
@@ -217,21 +339,21 @@ jobs:
     steps: [{run: make units}]
 """
         checks, _, _ = evaluate(root, {f"/repos/{SLUG}/contents/.github/workflows/units.yml": called})
-        self.assertEqual(checks["S5"]["status"], "pass")
+        self.assertEqual(checks["unit_core_versions"]["status"], "pass")
 
     def test_private_reusable_is_never_read(self):
         root = "jobs: {test: {uses: 'secret/ci/.github/workflows/test.yml@main'}}"
         checks, _, api = evaluate(root, {"/repos/secret/ci": {"private": True}})
-        self.assertEqual(checks["S3"]["status"], "unknown")
+        self.assertEqual(checks["unit_tests"]["status"], "unknown")
         self.assertFalse(any('/repos/secret/ci/contents/' in call.args[0] for call in api.data.call_args_list))
 
     def test_azure_script_can_supply_integration_evidence(self):
         checks, _, _ = evaluate(files={f"/repos/{SLUG}/contents/azure-pipelines.yml": "steps: [{script: make integration}]"})
-        self.assertEqual(checks["S4"]["status"], "pass")
+        self.assertEqual(checks["integration_tests"]["status"], "pass")
 
     def test_azure_templates_are_unverified_instead_of_missing(self):
         checks, _, _ = evaluate(files={f"/repos/{SLUG}/contents/azure-pipelines.yml": "jobs: [{template: templates/windows.yml}]"})
-        self.assertEqual(checks["S4"]["status"], "unknown")
+        self.assertEqual(checks["integration_tests"]["status"], "unknown")
 
     def test_local_composite_action_preserves_matrix_inputs(self):
         root = """jobs:
@@ -248,8 +370,8 @@ jobs:
       with: {testing-type: units, ansible-core-version: '${{ inputs.core }}'}
 """
         checks, _, _ = evaluate(root, {f"/repos/{SLUG}/contents/.github/actions/test/action.yml": action})
-        self.assertEqual(checks["S3"]["status"], "pass")
-        self.assertEqual(checks["S5"]["status"], "pass")
+        self.assertEqual(checks["unit_tests"]["status"], "pass")
+        self.assertEqual(checks["unit_core_versions"]["status"], "pass")
 
     def test_complete_powershell_configuration_is_green(self):
         root = """jobs:
@@ -273,12 +395,12 @@ jobs:
     def test_invalid_optional_yaml_fields_do_not_crash_collection(self):
         checks, _, _ = evaluate("jobs: {units: {with: bad, steps: [{run: make units}]}}",
                                 {f"/repos/{SLUG}/contents/.github/dependabot.yml": "updates: null"})
-        self.assertEqual(checks["S3"]["status"], "pass")
-        self.assertEqual(checks["S7"]["status"], "fail")
+        self.assertEqual(checks["unit_tests"]["status"], "pass")
+        self.assertEqual(checks["dependabot"]["status"], "fail")
 
     def test_malformed_yaml_is_not_a_definite_missing_check(self):
         checks, _, _ = evaluate("jobs: [unclosed")
-        self.assertEqual(checks["S3"]["status"], "unknown")
+        self.assertEqual(checks["unit_tests"]["status"], "unknown")
 
     def test_full_standard_profile_and_configurable_required_versions(self):
         root = unit_workflow("ansible: [stable-2.22]") + """  certification:
