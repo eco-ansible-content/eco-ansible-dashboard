@@ -8,7 +8,7 @@ Public repositories → scheduled collector → status.json → GitHub Pages
 
 ## Choose the collections
 
-The dashboard is hosted in `eco-ansible-content/eco-ansible-dashboard`. Its 20 monitored repositories span `ansible-collections`, `ansible`, and `redhat-cop`, organized into eight domains: VMware, Proxmox, Microsoft / Windows, Splunk, ServiceNow, Cloud, Database, and Validated Content.
+The dashboard is hosted in `eco-ansible-content/eco-ansible-dashboard`. Its 26 monitored repositories span `ansible-collections`, `ansible`, and `redhat-cop`, organized into eight domains: VMware, Proxmox, Microsoft / Windows, Splunk, ServiceNow, Cloud, Database, and Validated Content.
 
 Edit `config/repos.json` to add or remove team repositories under `groups`. Keep `organizations` empty to monitor only these explicit selections. The dashboard preserves domain order, groups rows by domain, and provides a domain filter that combines with search and CI filters. Sorting applies within each domain; summary cards cover the whole team.
 
@@ -32,7 +32,8 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
       "ansible-collections/microsoft.mecm",
       "ansible-collections/microsoft.scom",
       "ansible-collections/microsoft.scvmm",
-      "ansible-collections/microsoft.hyperv"
+      "ansible-collections/microsoft.hyperv",
+      "ansible-collections/microsoft.wsl"
     ],
     "Splunk": [
       "ansible-collections/splunk.es",
@@ -49,10 +50,15 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
       "ansible-collections/ansible.oci"
     ],
     "Database": [
-      "ansible-collections/ansible.mysql"
+      "ansible-collections/ansible.mysql",
+      "ansible-collections/ansible.mariadb"
     ],
     "Validated Content": [
-      "redhat-cop/infra.windows_ops"
+      "redhat-cop/infra.windows_ops",
+      "redhat-cop/infra.mecm_ops",
+      "redhat-cop/cloud.vmware_ops",
+      "redhat-cop/cloud.azure_ops",
+      "redhat-cop/cloud.gcp_ops"
     ]
   },
   "exclude": [

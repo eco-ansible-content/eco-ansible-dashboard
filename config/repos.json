@@ -17,7 +17,8 @@
       "ansible-collections/microsoft.mecm",
       "ansible-collections/microsoft.scom",
       "ansible-collections/microsoft.scvmm",
-      "ansible-collections/microsoft.hyperv"
+      "ansible-collections/microsoft.hyperv",
+      "ansible-collections/microsoft.wsl"
     ],
     "Splunk": [
       "ansible-collections/splunk.es",
@@ -34,10 +35,15 @@
       "ansible-collections/ansible.oci"
     ],
     "Database": [
-      "ansible-collections/ansible.mysql"
+      "ansible-collections/ansible.mysql",
+      "ansible-collections/ansible.mariadb"
     ],
     "Validated Content": [
-      "redhat-cop/infra.windows_ops"
+      "redhat-cop/infra.windows_ops",
+      "redhat-cop/infra.mecm_ops",
+      "redhat-cop/cloud.vmware_ops",
+      "redhat-cop/cloud.azure_ops",
+      "redhat-cop/cloud.gcp_ops"
     ]
   },
   "exclude": [
