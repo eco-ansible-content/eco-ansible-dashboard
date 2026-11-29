@@ -165,6 +165,8 @@ In Tiles, choose Floating window or In-tile panel for repository details. Both u
 
 ## Compliance view
 
+**Download report**, beside the compliance totals, offers Markdown (.md) and CSV (.csv). Both contain one summary table with every collection's overall compliance and each requirement's result. Downloads always include all monitored collections, regardless of active filters.
+
 The Compliance tab evaluates the dashboard's configured CI requirements, accepting collection-managed GitHub Actions, Azure Pipelines, and centralized workflows from [collections-standards](https://github.com/eco-ansible-content/collections-standards). It follows the same category grouping as Repositories and provides search, domain/status filters, and sorting. Each repository has a View report button that opens a table with **Requirement**, **Current status**, and **Meets standard**, including evidence links and suggested fixes.
 
 **Copy results & fixes**, beside Close report, copies a concise Markdown report: the repository name, the complete requirements/current-status/results table, followed by instructions only for **failed** checks. Those instructions include the relevant file, steps, configuration examples, and central standards links. Passing, exempt, and unverified checks remain in the table without additional explanations or fix sections. Metadata, provider details, evidence traces, and repeated verification text stay out of the copied report. It copies the report that was opened, even if a newer snapshot loads in the background. If automatic clipboard access is blocked, selectable Markdown appears inside the report for manual copying.

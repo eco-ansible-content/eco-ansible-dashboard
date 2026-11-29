@@ -68,6 +68,14 @@ h1 { font-family: "Red Hat Display", sans-serif; font-size: 36px; line-height: 1
 .overview button { background: transparent; border-color: transparent; padding: 0; border-radius: 0; }
 .overview button strong { color: var(--accent); }
 .overview button:hover span { color: var(--accent); text-decoration: underline; }
+.report-download { position: relative; margin-inline-start: auto; align-self: center; font-size: 14px; }
+.report-download summary { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 9px 14px; border: 1px solid var(--field-border); border-radius: var(--rh-border-radius-default); background: var(--surface); cursor: pointer; font-weight: 500; list-style: none; }
+.report-download summary::-webkit-details-marker { display: none; }
+.report-download summary:hover { background: var(--raised); }
+.report-download summary svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.report-download-options { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 5; min-width: 180px; padding: 4px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 4px 8px #0002; }
+.overview .report-download-options button { display: block; width: 100%; padding: 9px 12px; text-align: start; font-size: 14px; font-weight: 400; }
+.overview .report-download-options button:hover { background: var(--raised); }
 .view-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
 .view-tabs button { border: 0; border-bottom: 4px solid transparent; border-radius: 0; background: transparent; padding: 16px 24px; color: var(--muted); font-size: 16px; margin-bottom: -1px; }
 .view-tabs button.active { color: var(--ink); border-bottom-color: var(--selected); font-weight: 700; }
@@ -192,6 +200,7 @@ footer { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border
   .overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .overview > div, .overview > button { flex-direction: column; align-items: flex-start; gap: 0; text-align: left; }
   .overview strong { font-size: 23px; }
+  .report-download { grid-column: 1 / -1; }
   .overview span { font-size: 14px; }
   .view-tabs { gap: 0; margin-bottom: 16px; }
   .view-tabs button { font-size: 16px; padding: 12px 16px; }

@@ -153,6 +153,71 @@ function complianceFixInstructions(check) {
   const steps = items => `<ol>${(items || []).map(step => `<li>${escape(step)}</li>`).join("")}</ol>`;
   return `<details class="compliance-fix-instructions"><summary>Fix instructions</summary>${plan.file ? `<p><strong>File:</strong> <code>${escape(plan.file)}</code></p>` : ""}${steps(plan.steps)}${plan.example ? `<pre><code>${escape(plan.example.content)}</code></pre>` : ""}${plan.verification?.length ? `<h4>Verify the change</h4>${steps(plan.verification)}` : ""}<div class="sources">${(plan.references || []).map(source => link(source.url, source.label)).join("")}</div></details>`;
 }
+function teamComplianceReport(snapshot, format) {
+  if (!["md", "csv"].includes(format)) throw Error("Choose Markdown or CSV.");
+  const repositories = snapshot?.repositories;
+  if (!repositories?.length) throw Error("Load repository data before downloading a report.");
+  const names = {pass: "Pass", fail: "Fail", not_applicable: "Not applicable", compliant: "Compliant", non_compliant: "Non-compliant"};
+  const label = status => names[status] || "Not verified";
+  const requirements = [...new Set(repositories.flatMap(repo => (repo.compliance?.checks || []).map(check => check.title)))];
+  const rows = [["Repository", "Domain", "Compliance", ...requirements], ...repositories.map(repo => [
+    repo.full_name || repo.name, repo.group, label(complianceState(repo)),
+    ...requirements.map(title => label(repo.compliance?.checks?.find(check => check.title === title)?.status)),
+  ])];
+  const collected = new Date(snapshot.generated_at);
+  const date = Number.isNaN(collected.getTime()) ? null : collected.toISOString();
+  let content;
+  if (format === "csv") {
+    const cell = value => {
+      let text = String(value ?? "");
+      if (/^[\s\uFEFF]*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    content = "\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
+  } else {
+    const cell = value => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r\n?|\n/g, "<br>");
+    const table = row => "| " + row.map(cell).join(" | ") + " |";
+    content = [`# Compliance results`, "", `${repositories.length} repositories · Snapshot: ${date || "Not available"}`, "", table(rows[0]), table(rows[0].map(() => "---")), ...rows.slice(1).map(table), ""].join("\n");
+  }
+  return {content, filename: `eco-ansible-compliance-${(date || new Date().toISOString()).slice(0, 10)}.${format}`, type: format === "csv" ? "text/csv;charset=utf-8" : "text/markdown;charset=utf-8"};
+}
+function downloadComplianceReport(format) {
+  const feedback = byId("report-download-feedback");
+  let url, anchor;
+  try {
+    const report = teamComplianceReport(view.snapshot, format);
+    url = URL.createObjectURL(new Blob([report.content], {type: report.type}));
+    anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = report.filename;
+    anchor.hidden = true;
+    document.body.append(anchor);
+    anchor.click();
+    const count = view.snapshot.repositories.length;
+    feedback.textContent = `Download started · ${count} ${count === 1 ? "repository" : "repositories"} · ${format === "csv" ? "CSV" : "Markdown"}`;
+  } catch (error) {
+    feedback.textContent = "Could not download the report. " + error.message;
+  } finally {
+    anchor?.remove();
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+    feedback.hidden = false;
+    byId("report-download").open = false;
+    byId("report-download-toggle").focus();
+  }
+}
+byId("download-markdown").addEventListener("click", () => downloadComplianceReport("md"));
+byId("download-csv").addEventListener("click", () => downloadComplianceReport("csv"));
+byId("report-download").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    byId("report-download").open = false;
+    byId("report-download-toggle").focus();
+  }
+});
+document.addEventListener("click", event => {
+  if (!byId("report-download").contains(event.target)) byId("report-download").open = false;
+});
+
 function complianceReportMarkdown(repo) {
   const report = repo.compliance, checks = report?.checks || [];
   const text = value => String(value ?? "").replace(/\r\n?/g, "\n");
@@ -253,6 +318,11 @@ function render() {
   byId("compliance-list").hidden = !isCompliance;
   byId("team-overview").hidden = isCompliance;
   byId("compliance-overview").hidden = !isCompliance;
+  if (!isCompliance) {
+    byId("report-download").open = false;
+    byId("report-download-feedback").hidden = true;
+  }
+  for (const id of ["download-markdown", "download-csv"]) byId(id).disabled = !view.snapshot?.repositories.length;
   byId("compliance-status-control").hidden = !isCompliance;
   byId("issue-list").hidden = !isIssues;
   byId("status-control").hidden = isIssues || isCompliance;

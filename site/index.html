@@ -38,7 +38,15 @@
       <div class="compliance-good"><strong id="compliance-passed">—</strong><span>compliant</span></div>
       <div class="compliance-bad"><strong id="compliance-failed">—</strong><span>non-compliant</span></div>
       <div><strong id="compliance-unknown">—</strong><span>not verified</span></div>
+      <details id="report-download" class="report-download">
+        <summary id="report-download-toggle">Download report <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary>
+        <div class="report-download-options">
+          <button id="download-markdown" type="button" disabled>Markdown (.md)</button>
+          <button id="download-csv" type="button" disabled>CSV (.csv)</button>
+        </div>
+      </details>
     </section>
+    <p id="report-download-feedback" class="reload-feedback" role="status" hidden></p>
     <nav class="view-tabs" aria-label="Dashboard views"><button id="repositories-tab" class="active" type="button" aria-pressed="true" data-view="repositories">Repositories <span id="repo-count">0</span></button><button id="issues-tab" type="button" aria-pressed="false" data-view="issues">New issues <span id="issue-count">—</span></button><button id="compliance-tab" type="button" aria-pressed="false" data-view="compliance">Compliance <span id="compliance-count">—</span></button></nav>
     <div id="details-display" class="details-display" hidden><span>Repository details</span><div role="group" aria-label="Repository details display"><button type="button" data-details-display="floating" aria-pressed="true">Floating window</button><button type="button" data-details-display="inline" aria-pressed="false">In-tile panel</button></div><span class="details-display-note">3:4 view · scroll inside</span></div>
     <section class="workspace" aria-label="Repository and issue browser">

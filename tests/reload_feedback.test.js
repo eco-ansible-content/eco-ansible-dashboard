@@ -18,6 +18,7 @@ async function dashboard(snapshot, {storedLayout, storageBlocked = false} = {}) 
       setAttribute(name, value) { this.attributes.set(name, value); },
       removeAttribute(name) { this.attributes.delete(name); },
       addEventListener(name, callback) { this.listeners.set(name, callback); },
+      focus() { this.focused = true; },
     });
     return elements.get(id);
   };
@@ -28,7 +29,7 @@ async function dashboard(snapshot, {storedLayout, storageBlocked = false} = {}) 
   });
   const state = {next: async () => snapshot, calls: 0};
   const context = vm.createContext({
-    document: {getElementById: element, querySelectorAll: selector => selector === "[data-view]" ? viewButtons : [], documentElement: {dataset: {theme: "light"}}},
+    document: {addEventListener() {}, getElementById: element, querySelectorAll: selector => selector === "[data-view]" ? viewButtons : [], documentElement: {dataset: {theme: "light"}}},
     localStorage: {
       getItem: key => { if (storageBlocked) throw Error("Storage blocked"); return storage.get(key) || null; },
       setItem: (key, value) => { if (storageBlocked) throw Error("Storage blocked"); storage.set(key, value); },
@@ -409,4 +410,96 @@ test("requirement descriptions work with descriptive and older snapshot identifi
   const requirement = vm.runInContext('complianceRequirement(check)', app.context);
   assert.match(requirement, /maintained by the shared units workflow/);
   assert.doesNotMatch(requirement, /must cover/);
+});
+
+test("team Markdown exports every repository and requirement independently of filters", async () => {
+  const data = snapshot();
+  data.generated_at = '2026-11-29T08:00:00Z';
+  data.repositories = [detailedReportRepo(), {name: 'unknown', full_name: 'example/unknown', group: 'Cloud'}];
+  const app = await dashboard(data);
+  app.element('search').value = 'no matches';
+  app.element('domain').value = 'unmatched';
+  app.element('compliance-status').value = 'compliant';
+  const report = vm.runInContext('teamComplianceReport(view.snapshot, "md")', app.context);
+  assert.equal(report.filename, 'eco-ansible-compliance-2026-11-29.md');
+  assert.match(report.content, /2 repositories · Snapshot: 2026-11-29T08:00:00.000Z/);
+  assert.match(report.content, /\| example\/collection \| Windows \| Non-compliant \| Fail \| Not applicable \| Pass \| Not verified \|/);
+  assert.match(report.content, /\| example\/unknown \| Cloud \| Not verified \| Not verified \| Not verified \| Not verified \| Not verified \|/);
+  assert.equal(report.content.split('\n').filter(line => line.startsWith('|')).length, 4);
+  assert.doesNotMatch(report.content, /How to fix|Wire the existing|Provider warning/);
+});
+
+test("team exports escape Markdown and CSV values and neutralize spreadsheet formulas", async () => {
+  const app = await dashboard(snapshot());
+  app.context.data = {repositories: [{full_name: '=HYPERLINK("bad")', group: 'Cloud, "team"\n雪 | <x>', compliance: {state: 'compliant', checks: [{title: '+title', status: 'pass'}]}}]};
+  const csv = vm.runInContext('teamComplianceReport(data, "csv").content', app.context);
+  assert.ok(csv.startsWith('\uFEFF"Repository","Domain","Compliance","\'+title"\r\n'));
+  assert.ok(csv.includes('"\'=HYPERLINK(""bad"")","Cloud, ""team""\n雪 | <x>"'));
+  const markdown = vm.runInContext('teamComplianceReport(data, "md").content', app.context);
+  assert.ok(markdown.includes('Cloud, "team"<br>雪 \\| &lt;x&gt;'));
+  for (const value of [' =cmd', '\t+cmd', '-cmd', '@cmd']) {
+    app.context.data.repositories[0].group = value;
+    const content = vm.runInContext('teamComplianceReport(data, "csv").content', app.context);
+    assert.ok(content.includes('"\'' + value + '"'));
+  }
+});
+
+test("download buttons create a file with all results and clean up its object URL", async () => {
+  const data = snapshot();
+  data.generated_at = '2026-11-29T08:00:00Z';
+  data.repositories = [detailedReportRepo()];
+  const app = await dashboard(data);
+  const anchors = [], blobs = [], timers = [], revoked = [];
+  app.context.Blob = Blob;
+  app.context.URL = class extends URL {
+    static createObjectURL(blob) { blobs.push(blob); return 'blob:test'; }
+    static revokeObjectURL(url) { revoked.push(url); }
+  };
+  app.context.setTimeout = callback => timers.push(callback);
+  app.context.document.createElement = tag => {
+    assert.equal(tag, 'a');
+    const anchor = {click() { this.clicked = true; }, remove() { this.removed = true; }};
+    anchors.push(anchor);
+    return anchor;
+  };
+  app.context.document.body = {append(anchor) { anchor.appended = true; }};
+  for (const [id, extension, mime] of [['download-markdown', 'md', 'text/markdown'], ['download-csv', 'csv', 'text/csv']]) {
+    assert.equal(app.element(id).disabled, false);
+    app.element(id).listeners.get('click')();
+    const anchor = anchors.at(-1), blob = blobs.at(-1);
+    assert.equal(anchor.download, `eco-ansible-compliance-2026-11-29.${extension}`);
+    assert.equal(anchor.href, 'blob:test');
+    assert.ok(anchor.clicked && anchor.appended && anchor.removed);
+    assert.ok(blob.type.startsWith(mime));
+    assert.ok((await blob.text()).includes('example/collection'));
+    assert.equal(app.element('report-download').open, false);
+    assert.equal(app.element('report-download-toggle').focused, true);
+    assert.match(app.element('report-download-feedback').textContent, /Download started · 1 repository/);
+  }
+  assert.equal(revoked.length, 0);
+  timers.forEach(callback => callback());
+  assert.deepEqual(revoked, ['blob:test', 'blob:test']);
+});
+
+test("downloads fail clearly with no snapshot or an unavailable browser download API", async () => {
+  const app = await dashboard(snapshot());
+  assert.equal(app.element('download-csv').disabled, true);
+  app.element('download-csv').listeners.get('click')();
+  assert.match(app.element('report-download-feedback').textContent, /Load repository data/);
+  app.context.repo = detailedReportRepo();
+  vm.runInContext('view.snapshot.repositories = [repo]', app.context);
+  app.context.URL = {createObjectURL() { throw Error('Downloads unavailable'); }};
+  app.context.Blob = Blob;
+  app.element('download-markdown').listeners.get('click')();
+  assert.match(app.element('report-download-feedback').textContent, /Could not download the report. Downloads unavailable/);
+});
+
+test("Escape dismisses the format choices and restores focus", async () => {
+  const app = await dashboard(snapshot());
+  app.element('report-download').open = true;
+  let prevented = false;
+  app.element('report-download').listeners.get('keydown')({key: 'Escape', preventDefault() { prevented = true; }});
+  assert.ok(prevented);
+  assert.equal(app.element('report-download').open, false);
+  assert.equal(app.element('report-download-toggle').focused, true);
 });
