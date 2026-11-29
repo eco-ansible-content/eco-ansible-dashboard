@@ -16,6 +16,7 @@ async function dashboard(snapshot, {storedLayout, storageBlocked = false} = {}) 
       hidden: false, textContent: "", innerHTML: "", disabled: false,
       attributes: new Map(), listeners: new Map(), querySelectorAll: () => [], classList: {toggle() {}},
       setAttribute(name, value) { this.attributes.set(name, value); },
+      removeAttribute(name) { this.attributes.delete(name); },
       addEventListener(name, callback) { this.listeners.set(name, callback); },
     });
     return elements.get(id);
@@ -49,6 +50,110 @@ test("reload confirms when the published snapshot has not changed", async () => 
   assert.match(app.element("reload-feedback").textContent, /^No newer snapshot is published/);
   assert.equal(app.element("reload-feedback").hidden, false);
   assert.equal(app.element("reload").textContent, "Reload data");
+});
+
+function detailedReportRepo() {
+  return {name: "collection", full_name: "example/collection", url: "https://github.com/example/collection", group: "Windows", default_branch: "trunk", errors: ["Partial metadata"], compliance: {
+    state: "non_compliant", profile: "powershell", commit_sha: "abc123", basis: "default_branch_configuration", discovery_complete: true,
+    required_core_versions: ["2.20"], missing_versions: ["2.20"], integration_modes: ["windows-integration"],
+    providers: [{name: "Azure Pipelines", notes: ["Provider warning"], sources: [{label: "Pipeline root", url: "https://github.com/example/collection/blob/abc123/azure.yml"}]}],
+    standards_workflows: [{workflow: "certification.yml", ref: "a".repeat(40), status: "verified", sha_pinned: true, caller_url: "https://github.com/example/collection/blob/abc123/cert.yml", url: "https://github.com/eco-ansible-content/collections-standards/blob/pin/.github/workflows/certification.yml"}],
+    checks: [{title: "Integration tests", status: "fail", observed: "first | detail\nsecond line", confidence: "explicit", basis: "configuration", notes: ["Coverage warning"], remediation: "Wire the existing test job", remediation_plan: {file: "azure.yml", steps: ["Inspect Windows targets", "Keep the self-hosted environment"], verification: ["Confirm targets executed"], example: {language: "yaml", content: "steps: []"}, references: [{label: "Team pattern", url: "https://github.com/example/reference"}]}, sources: [{label: "Test script", provider: "azure_pipelines", url: "https://github.com/example/collection/blob/abc123/test.sh", chain: [{label: "Root", url: "https://github.com/example/collection/blob/abc123/azure.yml"}, {label: "Script", url: "https://github.com/example/collection/blob/abc123/test.sh"}]}]},
+      {title: "Unit tests", status: "not_applicable", observed: "PowerShell exemption"},
+      {title: "Collection certification", status: "pass", observed: "Shared workflow"},
+      {title: "Changelog fragment check", status: "unknown", observed: "Evidence incomplete"}],
+  }};
+}
+
+test("copied Markdown contains the complete table and only failed-check fix instructions", async () => {
+  const app = await dashboard(snapshot());
+  app.context.repo = detailedReportRepo();
+  const markdown = vm.runInContext('complianceReportMarkdown(repo)', app.context);
+  for (const value of ['example/collection', 'first \\| detail<br>second line', '| Unit tests | PowerShell exemption | Not applicable |', '| Collection certification | Shared workflow | Pass |', '| Changelog fragment check | Evidence incomplete | Not verified |', 'File: azure.yml', 'Inspect Windows targets', 'Team pattern', '```yaml\nsteps: []\n```']) assert.ok(markdown.includes(value), value);
+  assert.deepEqual([...markdown.matchAll(/^### (.+)$/gm)].map(match => match[1]), ['Integration tests']);
+  for (const value of ['## CI providers', '## Version and integration policy', '## Centralized workflow calls', 'Snapshot collected at', 'Evidence confidence', 'Provider warning', 'Coverage warning', 'Confirm targets executed', 'Verify the change', 'Partial metadata']) assert.ok(!markdown.includes(value), value);
+  assert.doesNotMatch(markdown, /\bS[2-7]\b/);
+  assert.match(markdown, /Standards guidance:/);
+  assert.doesNotMatch(markdown, /Reference pattern:|Evidence: No source links recorded/);
+});
+
+test("passing exempt and unverified checks get no copied instructions even when plans exist", async () => {
+  const app = await dashboard(snapshot());
+  app.context.repo = detailedReportRepo();
+  app.context.repo.compliance.checks = app.context.repo.compliance.checks.slice(1).map(check => ({...check, remediation: 'Do not copy this', remediation_plan: {steps: ['Do not copy this']}}));
+  const markdown = vm.runInContext('complianceReportMarkdown(repo)', app.context);
+  assert.match(markdown, /\| Unit tests \| PowerShell exemption \| Not applicable \|/);
+  assert.doesNotMatch(markdown, /How to fix|Do not copy this|^### /m);
+});
+
+test("older failed checks copy their available fix without duplicate explanations", async () => {
+  const app = await dashboard(snapshot());
+  app.context.repo = detailedReportRepo();
+  delete app.context.repo.compliance.checks[0].remediation_plan;
+  const markdown = vm.runInContext('complianceReportMarkdown(repo)', app.context);
+  assert.match(markdown, /### Integration tests\n\nWire the existing test job/);
+  assert.doesNotMatch(markdown, /Requirement:|Current status:|Evidence:/);
+});
+
+function prepareCopy(app) {
+  const dialog = app.element('compliance-dialog');
+  const nodes = Object.fromEntries(['[data-copy-feedback]', '[data-copy-fallback]', '[data-copy-text]', '[data-close-compliance]'].map(key => [key, {hidden: true, textContent: '', value: '', focus() { this.focused = true; }, select() { this.selected = true; }}]));
+  dialog.querySelector = selector => nodes[selector];
+  dialog.showModal = () => { dialog.open = true; };
+  app.context.repo = detailedReportRepo();
+  vm.runInContext('openComplianceReport(repo, null)', app.context);
+  app.context.copyButton = app.element('copy-button');
+  return nodes;
+}
+
+test("Copy results and fixes writes the opened report even if a newer snapshot loads", async () => {
+  const data = snapshot(), app = await dashboard(data), nodes = prepareCopy(app);
+  assert.match(app.element('compliance-dialog').innerHTML, /Copy results &amp; fixes<\/button>/);
+  let copied;
+  app.context.navigator = {clipboard: {writeText: async text => { copied = text; }}};
+  vm.runInContext('view.snapshot = {...view.snapshot, repositories: [{...repo, compliance: {...repo.compliance, checks: [{title: "New result", status: "pass", observed: "Newer data"}]}}]}', app.context);
+  await vm.runInContext('copyComplianceReport(copyButton)', app.context);
+  assert.ok(copied.includes('first \\| detail<br>second line'));
+  assert.ok(!copied.includes('Newer data'));
+  assert.equal(nodes['[data-copy-feedback]'].textContent, 'Results and fixes copied as Markdown.');
+  assert.equal(nodes['[data-copy-fallback]'].hidden, true);
+  assert.equal(app.context.copyButton.disabled, false);
+});
+
+test("blocked or unsupported clipboard exposes complete selected Markdown for manual copying", async () => {
+  for (const navigator of [undefined, {clipboard: {writeText: async () => { throw Error('Denied'); }}}]) {
+    const app = await dashboard(snapshot()), nodes = prepareCopy(app);
+    app.context.navigator = navigator;
+    await vm.runInContext('copyComplianceReport(copyButton)', app.context);
+    assert.match(nodes['[data-copy-feedback]'].textContent, /Automatic copy is unavailable/);
+    assert.equal(nodes['[data-copy-fallback]'].hidden, false);
+    assert.equal(nodes['[data-copy-text]'].selected, true);
+    assert.match(nodes['[data-copy-text]'].value, /# Compliance results: example\/collection/);
+    assert.equal(app.context.copyButton.disabled, false);
+  }
+});
+
+test("pending clipboard requests do not change a newly opened report", async () => {
+  const app = await dashboard(snapshot()), oldNodes = prepareCopy(app);
+  let finish;
+  app.context.navigator = {clipboard: {writeText: () => new Promise(resolve => { finish = resolve; })}};
+  const copying = vm.runInContext('copyComplianceReport(copyButton)', app.context);
+  assert.equal(app.context.copyButton.disabled, true);
+  const newNodes = prepareCopy(app);
+  finish();
+  await copying;
+  assert.equal(newNodes['[data-copy-feedback]'].textContent, '');
+  assert.notEqual(oldNodes['[data-copy-feedback]'].textContent, 'Results and fixes copied as Markdown.');
+});
+
+test("fix instruction markup escapes configuration examples and supports older snapshots", async () => {
+  const app = await dashboard(snapshot());
+  app.context.check = {remediation_plan: {file: '<path>', steps: ['<script>'], example: {content: '<img src=x>'}, verification: ['Check <target>'], references: []}};
+  const markup = vm.runInContext('complianceFixInstructions(check)', app.context);
+  assert.match(markup, /&lt;script&gt;/);
+  assert.match(markup, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(markup, /<script>|<img src=x>/);
+  assert.equal(vm.runInContext('complianceFixInstructions({})', app.context), '');
 });
 
 test("reload distinguishes a newly published snapshot", async () => {

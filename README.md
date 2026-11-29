@@ -167,6 +167,10 @@ In Tiles, choose Floating window or In-tile panel for repository details. Both u
 
 The Compliance tab evaluates the dashboard's configured CI requirements, accepting collection-managed GitHub Actions, Azure Pipelines, and centralized workflows from [collections-standards](https://github.com/eco-ansible-content/collections-standards). It follows the same category grouping as Repositories and provides search, domain/status filters, and sorting. Each repository has a View report button that opens a table with **Requirement**, **Current status**, and **Meets standard**, including evidence links and suggested fixes.
 
+**Copy results & fixes**, beside Close report, copies a concise Markdown report: the repository name, the complete requirements/current-status/results table, followed by instructions only for **failed** checks. Those instructions include the relevant file, steps, configuration examples, and central standards links. Passing, exempt, and unverified checks remain in the table without additional explanations or fix sections. Metadata, provider details, evidence traces, and repeated verification text stay out of the copied report. It copies the report that was opened, even if a newer snapshot loads in the background. If automatic clipboard access is blocked, selectable Markdown appears inside the report for manual copying.
+
+Failed requirements include **Fix instructions** with the repository's existing candidate file, numbered steps, an adapted configuration example where appropriate, verification steps, and guidance links exclusively to [collections-standards](https://github.com/eco-ansible-content/collections-standards). Lessons from other team repositories inform the instructions; other repositories are not presented as contributor-facing examples. Incomplete evidence first gets investigation instructions rather than a claim that CI is missing. Integration guidance preserves this collection's platform and runner requirements. Suggested shared callers and their guidance links follow `main`, so central workflow changes apply automatically on subsequent runs. Evidence links separately identify the configuration actually inspected. Instructions are guidance only; the dashboard does not edit monitored repositories.
+
 | What is tracked | What the report shows | Requirement |
 | --- | --- | --- |
 | Collection certification | Whether a job calls centralized certification or the partner certification checker; source workflow links. | Call collections-standards certification.yml or invoke the partner certification reusable workflow. |
@@ -182,17 +186,17 @@ Configure required versions in `compliance.required_core_versions` and explicit 
 
 **CI providers are discovered per repository**, independently of domain or PowerShell exemptions. A repository can use GitHub Actions, Azure Pipelines, or both; reports identify the detected providers. Positive evidence from either provider satisfies the relevant configuration check even when another provider has unresolved paths.
 
-**Centralized workflows are an additional accepted route through GitHub Actions.** The scanner recognizes enabled job-level `uses:` calls to `eco-ansible-content/collections-standards/.github/workflows/…@ref`, verifies that the target is a public reusable workflow at that exact ref, and records caller/shared-workflow evidence links and whether the ref is a full SHA pin. SHA, tag, and branch refs are supported; release SHA pins plus collection-local Dependabot are recommended by the central repository. Missing or unreadable targets remain **Not verified**. Merely mentioning the repository, using an unrelated workflow, or placing a reusable workflow in step-level `uses:` does not grant centralized compliance.
+**Centralized workflows are an additional accepted route through GitHub Actions.** The scanner recognizes enabled job-level `uses:` calls to `eco-ansible-content/collections-standards/.github/workflows/…@ref`, verifies that the target is a public reusable workflow at that exact ref, and records caller/shared-workflow evidence links and whether the ref is a full SHA pin. SHA, tag, and branch refs are supported. The dashboard recommends `@main` so each collection automatically follows the centrally maintained workflows. Missing or unreadable targets remain **Not verified**. Merely mentioning the repository, using an unrelated workflow, or placing a reusable workflow in step-level `uses:` does not grant centralized compliance.
 
 Each caller names the counterpart that satisfies its requirement:
 
 ```yaml
 jobs:
   certification:
-    uses: eco-ansible-content/collections-standards/.github/workflows/certification.yml@262daf453f9213ba9761dfa54624be8b9ed41555 # 0.0.2
+    uses: eco-ansible-content/collections-standards/.github/workflows/certification.yml@main
 ```
 
-The shared workflow must declare `on: workflow_call`. A reusable-workflow job uses `jobs.<job>.uses` and cannot also contain `steps` or `runs-on`. The caller filename and job ID may differ: `changelog.yaml` can call the shared `changelog.yml`. The **target workflow** determines which requirement passes. A call to shared changelog cannot satisfy certification, and a pointer to the `.github` directory alone is insufficient. The two-character `@26` example does not resolve in the central repository; use the full release SHA above, or an existing tag/branch.
+The shared workflow must declare `on: workflow_call`. A reusable-workflow job uses `jobs.<job>.uses` and cannot also contain `steps` or `runs-on`. The caller filename and job ID may differ: `changelog.yaml` can call the shared `changelog.yml`. The **target workflow** determines which requirement passes. A call to shared changelog cannot satisfy certification, and a pointer to the `.github` directory alone is insufficient. Use `@main` as shown above to follow the latest central implementation.
 
 | Central workflow | Effect on current dashboard checks |
 | --- | --- |

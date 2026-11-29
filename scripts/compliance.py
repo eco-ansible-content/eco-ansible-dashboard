@@ -9,9 +9,11 @@ import yaml
 
 if __package__:
     from .azure_ci import AzureTrace
+    from .remediation import build_remediation
     from .compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 else:
     from azure_ci import AzureTrace
+    from remediation import build_remediation
     from compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 
 DEFAULT_CORE = ["2.18", "2.20", "2.21", "2.22"]
@@ -452,6 +454,11 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                        "confidence": confidence, "basis": "centralized_workflow" if standard in centrally_managed else "configuration",
                        "sources": evidence[standard], "notes": check_notes[standard]})
     statuses = {check["status"] for check in checks}
+    for check in checks:
+        plan = build_remediation(repo, check, providers, missing, policy, head_sha)
+        if plan:
+            check["remediation"] = plan["summary"]
+            check["remediation_plan"] = plan
     state = "non_compliant" if "fail" in statuses else "unknown" if "unknown" in statuses else "compliant"
     return {"state": state, "profile": "powershell" if powershell else "standard",
             "required_core_versions": required, "checks": checks, "basis": "default_branch_configuration",

@@ -124,7 +124,7 @@ function renderCompliance(all, query, domain) {
   }).join("") : empty("No matching repositories", "Try another search, domain, or compliance status filter.");
   byId("shown-count").textContent = `Showing ${rows.length} of ${all.length} repositories`;
 }
-let complianceReturnTarget = null;
+let complianceReturnTarget = null, complianceReportContext = null;
 function closeComplianceReport() { byId("compliance-dialog").close(); }
 function complianceRequirement(check, report) {
   if (check.basis === "centralized_workflow" && check.title === "Unit-test Ansible Core versions") return "Core-version coverage is maintained by the shared units workflow.";
@@ -147,13 +147,72 @@ function complianceProviders(report) {
   const providers = report.providers;
   return `<section class="compliance-providers" aria-label="CI configuration"><p><strong>CI configuration:</strong> ${escape(providers.map(provider => provider.name).join(" + ") || (report.discovery_complete ? "No supported provider found" : "Not verified"))}</p>${providers.length ? `<details class="compliance-evidence"><summary>CI provider sources and notes</summary>${providers.map(provider => `<h3>${escape(provider.name)}</h3><div class="sources">${(provider.sources || []).map(source => link(source.url, source.label)).join("")}</div>${provider.notes?.length ? `<ul>${provider.notes.map(note => `<li>${escape(note)}</li>`).join("")}</ul>` : '<p class="cell-note">Configuration inspected. Execution is evaluated separately.</p>'}`).join("")}</details>` : ""}</section>`;
 }
+function complianceFixInstructions(check) {
+  const plan = check.remediation_plan;
+  if (!plan) return "";
+  const steps = items => `<ol>${(items || []).map(step => `<li>${escape(step)}</li>`).join("")}</ol>`;
+  return `<details class="compliance-fix-instructions"><summary>Fix instructions</summary>${plan.file ? `<p><strong>File:</strong> <code>${escape(plan.file)}</code></p>` : ""}${steps(plan.steps)}${plan.example ? `<pre><code>${escape(plan.example.content)}</code></pre>` : ""}${plan.verification?.length ? `<h4>Verify the change</h4>${steps(plan.verification)}` : ""}<div class="sources">${(plan.references || []).map(source => link(source.url, source.label)).join("")}</div></details>`;
+}
+function complianceReportMarkdown(repo) {
+  const report = repo.compliance, checks = report?.checks || [];
+  const text = value => String(value ?? "").replace(/\r\n?/g, "\n");
+  const cell = value => text(value).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n/g, "<br>");
+  const resultName = status => ({pass: "Pass", fail: "Fail", unknown: "Not verified", not_applicable: "Not applicable", compliant: "Compliant", non_compliant: "Non-compliant"}[status] || "Not verified");
+  const lines = [`# Compliance results: ${text(repo.full_name)}`, ""];
+  if (!report) return lines.concat("No compliance results are available in this snapshot.", "").join("\n");
+  lines.push("## Requirements and results", "", "| Requirement | Current status | Result |", "| --- | --- | --- |");
+  for (const check of checks) lines.push(`| ${cell(check.title)} | ${cell(check.observed)} | ${resultName(check.status)} |`);
+  const failed = checks.filter(check => check.status === "fail");
+  if (failed.length) lines.push("", "## How to fix failed checks");
+  for (const check of failed) {
+    lines.push("", `### ${text(check.title)}`, "");
+    const plan = check.remediation_plan;
+    if (plan) {
+      if (plan.file) lines.push(`File: ${text(plan.file)}`, "");
+      lines.push(...(plan.steps || []).map((step, index) => `${index + 1}. ${text(step)}`));
+      if (plan.example) {
+        const code = text(plan.example.content), fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map(match => match[0].length + 1)));
+        lines.push("", fence + (plan.example.language || ""), code.trimEnd(), fence);
+      }
+      if (plan.references?.length) lines.push("", ...plan.references.map(source => `- Standards guidance: ${text(source.label)} — ${text(source.url)}`));
+    } else lines.push(text(check.remediation || "Review the missing configuration for this requirement."));
+  }
+  return lines.join("\n").trimEnd() + "\n";
+}
+async function copyComplianceReport(button) {
+  const context = complianceReportContext;
+  if (!context || button.disabled) return;
+  const dialog = byId("compliance-dialog"), feedback = dialog.querySelector("[data-copy-feedback]");
+  const markdown = complianceReportMarkdown(context.repo);
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  feedback.textContent = "Copying results and fixes…";
+  try {
+    await navigator.clipboard.writeText(markdown);
+    if (complianceReportContext !== context) return;
+    feedback.textContent = "Results and fixes copied as Markdown.";
+    dialog.querySelector("[data-copy-fallback]").hidden = true;
+  } catch {
+    if (complianceReportContext !== context) return;
+    feedback.textContent = "Automatic copy is unavailable. Copy the selected results and fixes below.";
+    const fallback = dialog.querySelector("[data-copy-fallback]"), field = dialog.querySelector("[data-copy-text]");
+    fallback.hidden = false;
+    field.value = markdown;
+    field.focus();
+    field.select();
+  } finally {
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+  }
+}
 function openComplianceReport(repo, button) {
   const dialog = byId("compliance-dialog"), report = repo.compliance;
   complianceReturnTarget = button;
-  const rows = (report?.checks || []).map(check => `<tr><th scope="row">${escape(check.title)}<p>${escape(complianceRequirement(check, report))}</p></th><td data-label="Current status"><p>${escape(check.observed)}</p>${(check.notes || []).map(note => `<p class="cell-note">${escape(note)}</p>`).join("")}${check.confidence === "inferred" ? '<p class="cell-note">Evidence: inferred</p>' : ""}${check.remediation ? `<p class="compliance-remediation"><strong>To resolve:</strong> ${escape(check.remediation)}</p>` : ""}${complianceEvidence(check)}</td><td data-label="Meets standard">${complianceBadge(check.status, true)}</td></tr>`).join("");
+  complianceReportContext = {repo};
+  const rows = (report?.checks || []).map(check => `<tr><th scope="row">${escape(check.title)}<p>${escape(complianceRequirement(check, report))}</p></th><td data-label="Current status"><p>${escape(check.observed)}</p>${(check.notes || []).map(note => `<p class="cell-note">${escape(note)}</p>`).join("")}${check.confidence === "inferred" ? '<p class="cell-note">Evidence: inferred</p>' : ""}${check.remediation ? `<p class="compliance-remediation"><strong>To resolve:</strong> ${escape(check.remediation)}</p>` : ""}${complianceFixInstructions(check)}${complianceEvidence(check)}</td><td data-label="Meets standard">${complianceBadge(check.status, true)}</td></tr>`).join("");
   dialog.innerHTML = `<div class="details-sheet compliance-sheet"><header class="details-sheet-heading"><div><h2 id="compliance-report-title">${escape(repo.display_name || repo.name)}</h2><p>Compliance report · ${report?.profile === "powershell" ? "PowerShell collection" : "Standard profile"}</p></div><button class="details-close" type="button" data-close-compliance aria-label="Close compliance report"><svg class="layout-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button></header>
-    <div class="details-sheet-body compliance-report-body" tabindex="0" aria-label="Scrollable compliance report"><div class="compliance-report-intro">${complianceBadge(complianceState(repo))}<p>Checks inspect CI configuration on the default branch, including disabled workflows. GitHub Actions run results are shown in Repositories. Azure execution and test-target coverage are not verified.</p></div>${complianceProviders(report)}${report ? `<table class="compliance-report-table"><caption>Required standards and evidence${report.commit_sha ? ` · commit ${escape(report.commit_sha.slice(0,7))}` : ""}</caption><thead><tr><th scope="col">Requirement</th><th scope="col">Current status</th><th scope="col">Meets standard</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No compliance results in this snapshot. Run a collection with the updated collector to evaluate the requirements.</p>'}</div>
-    <footer class="details-sheet-footer">${link(repo.url,"View repository on GitHub")}<button type="button" data-close-compliance>Close report</button></footer></div>`;
+    <div class="details-sheet-body compliance-report-body" tabindex="0" aria-label="Scrollable compliance report"><section class="compliance-copy-fallback" data-copy-fallback hidden><label for="compliance-copy-text">Results and fixes (Markdown)</label><textarea id="compliance-copy-text" data-copy-text readonly tabindex="0" spellcheck="false"></textarea></section><div class="compliance-report-intro">${complianceBadge(complianceState(repo))}<p>Checks inspect CI configuration on the default branch, including disabled workflows. GitHub Actions run results are shown in Repositories. Azure execution and test-target coverage are not verified.</p></div>${complianceProviders(report)}${report ? `<table class="compliance-report-table"><caption>Required standards and evidence${report.commit_sha ? ` · commit ${escape(report.commit_sha.slice(0,7))}` : ""}</caption><thead><tr><th scope="col">Requirement</th><th scope="col">Current status</th><th scope="col">Meets standard</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No compliance results in this snapshot. Run a collection with the updated collector to evaluate the requirements.</p>'}</div>
+    <footer class="details-sheet-footer compliance-footer">${link(repo.url,"View repository on GitHub")}<div class="compliance-footer-actions"><button type="button" data-copy-compliance title="Copy the results table and fixes for failed checks as Markdown">Copy results &amp; fixes</button><button type="button" data-close-compliance>Close report</button></div><p class="compliance-copy-feedback" data-copy-feedback role="status" aria-live="polite"></p></footer></div>`;
   dialog.showModal();
   dialog.querySelector("[data-close-compliance]").focus();
 }
@@ -164,12 +223,14 @@ byId("compliance-list").addEventListener("click", event => {
   if (repo) openComplianceReport(repo, button);
 });
 byId("compliance-dialog").addEventListener("click", event => {
+  const copy = event.target.closest("[data-copy-compliance]");
+  if (copy) { copyComplianceReport(copy); return; }
   if (event.target.closest("[data-close-compliance]")) closeComplianceReport();
   const dialog = byId("compliance-dialog"), box = dialog.getBoundingClientRect();
   if (event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) closeComplianceReport();
 });
 byId("compliance-dialog").addEventListener("keydown", handleDetailsKey);
-byId("compliance-dialog").addEventListener("close", () => { if (complianceReturnTarget?.isConnected) complianceReturnTarget.focus(); complianceReturnTarget = null; });
+byId("compliance-dialog").addEventListener("close", () => { if (complianceReturnTarget?.isConnected) complianceReturnTarget.focus(); complianceReturnTarget = null; complianceReportContext = null; });
 
 function updateFreshness() {
   if (!view.snapshot) return;

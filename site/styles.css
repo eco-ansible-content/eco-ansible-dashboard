@@ -346,6 +346,14 @@ html:has(.repository-dialog[open]) { overflow: hidden; }
 .compliance-dialog { width: min(1080px, calc(100vw - 48px)); height: min(850px, calc(100dvh - 48px)); }
 .compliance-sheet { grid-template-rows: auto minmax(0,1fr) auto; }
 .compliance-sheet .details-sheet-footer { margin-top: 0; }
+.compliance-sheet .compliance-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; }
+.compliance-footer-actions { display: flex; gap: 12px; min-width: 0; max-width: 100%; }
+.compliance-footer-actions button { white-space: normal; }
+.compliance-copy-feedback { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.compliance-copy-feedback:empty { display: none; }
+.compliance-copy-fallback { margin-bottom: 24px; }
+.compliance-copy-fallback label { display: block; margin-bottom: 8px; font-weight: 500; }
+.compliance-copy-fallback textarea { width: 100%; min-height: 200px; resize: vertical; padding: 12px; border: 1px solid var(--field-border); border-radius: var(--rh-border-radius-default); background: var(--surface); color: var(--ink); font: 16px/1.5 "Red Hat Text", sans-serif; caret-color: var(--accent); }
 .compliance-report-intro { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 24px; }
 .compliance-report-intro > p { flex: 1 1 360px; margin: 0; max-width: 72ch; }
 .compliance-report-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
@@ -363,6 +371,12 @@ html:has(.repository-dialog[open]) { overflow: hidden; }
 .compliance-evidence summary { color: var(--accent); cursor: pointer; width: fit-content; }
 .compliance-evidence ol, .compliance-evidence ul { padding-inline-start: 24px; }
 .compliance-evidence li { margin-block: 8px; overflow-wrap: anywhere; }
+.compliance-fix-instructions { margin-block: 12px; }
+.compliance-fix-instructions summary { color: var(--accent); cursor: pointer; }
+.compliance-fix-instructions ol { padding-inline-start: 24px; }
+.compliance-fix-instructions li { margin-block: 8px; }
+.compliance-fix-instructions pre { padding: 12px; background: var(--raised); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.compliance-fix-instructions h4 { margin-bottom: 8px; }
 .compliance-remediation strong { color: var(--ink); font-weight: 500; }
 @media (max-width: 1050px) {
   .compliance-columns { display: none; }
@@ -389,4 +403,6 @@ html:has(.repository-dialog[open]) { overflow: hidden; }
   .compliance-report-table tbody th { background: var(--raised); }
   .compliance-report-table td::before { content: attr(data-label); display: block; margin-bottom: 8px; font-weight: 500; color: var(--ink); }
   .compliance-sheet .details-sheet-footer { gap: 12px; }
+  .compliance-footer > a { grid-column: 1 / -1; }
+  .compliance-footer-actions { grid-column: 1 / -1; justify-self: end; }
 }
