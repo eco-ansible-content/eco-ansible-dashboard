@@ -7,8 +7,10 @@ import yaml
 
 if __package__:
     from .compatibility import document
+    from .core_support import DEFAULT_MINIMUM_CORE
 else:
     from compatibility import document
+    from core_support import DEFAULT_MINIMUM_CORE
 
 STANDARDS_REPO = "eco-ansible-content/collections-standards"
 
@@ -103,6 +105,19 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
             "For reusable workflows, verify the target file and ref exist, declare workflow_call, and are called under jobs.<job>.uses. For Azure, follow the referenced templates/scripts and resolve the actual test command.",
             "If API access or parsing was incomplete, resolve that limitation and collect again. If the configuration is genuinely absent, apply the corresponding shared-workflow or provider-specific pattern after inspecting the existing CI.",
         ]
+        if kind == "minimum_core_version":
+            plan["summary"] = f"Verify requires_ansible in {slug}'s meta/runtime.yml before changing declared support."
+            plan["steps"] = [
+                f"Open meta/runtime.yml at scanned commit {commit or branch} and inspect requires_ansible.",
+                f"Resolve this evidence gap: {check['observed']}",
+                "Fix YAML/read-access problems or replace an unresolvable version expression with an accurately supported stable version range, then collect again. Do not infer support from the CI matrix.",
+            ]
+        if kind == "workflow_pins":
+            plan["summary"] = f"Verify every central workflow caller in {slug} before updating commit pins."
+            plan["steps"] = [
+                f"Resolve this workflow-discovery gap first: {check['observed']}",
+                "Inspect the central callers in .github/workflows and verify that each required target is reusable at its exact ref. Then collect again to validate all full-SHA pins.",
+            ]
         plan["references"] = [guide]
         return plan
 
@@ -148,6 +163,28 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         plan["example"] = {"language": "yaml", "content": content}
         target = f".github/workflows/{workflow}.yml" if workflow == "gh-workflow-lint" else f"examples/{workflow}.yml"
         plan["references"] = [{"label": f"Central standards — {workflow} caller instructions", "url": f"{standards_url}/{target}"}]
+    elif kind == "workflow_pins":
+        plan["file"] = ".github/workflows/*.yml or *.yaml — central workflow callers"
+        plan["summary"] = f"Replace branch or tag refs on {slug}'s central workflow callers with full commit-SHA pins."
+        plan["steps"] = [
+            f"Update the calls identified by this result: {check['observed']}",
+            "For each listed jobs.<job>.uses call, preserve its workflow path, triggers, permissions, inputs, and secret forwarding. Change only its @ref after verifying the counterpart is reusable at the chosen SHA; resolve any central workflow_call blocker first.",
+            (f"Use @{ref}, the latest collections-standards main commit resolved for this snapshot, for reusable targets. Review and merge Dependabot update PRs to keep these pins current." if ref else
+             "The latest central SHA could not be resolved. Refresh the snapshot after GitHub access is restored before selecting a pin; no branch or stale-SHA fallback is supplied."),
+        ]
+        plan["references"] = [guide]
+    elif kind == "minimum_core_version":
+        minimum = policy.get("minimum_core_version", DEFAULT_MINIMUM_CORE)
+        version = ".".join((minimum.split(".") + ["0"] * 3)[:3])
+        plan["file"] = "meta/runtime.yml"
+        plan["summary"] = f"Declare the collection's minimum supported Core version at or above {minimum} in meta/runtime.yml."
+        plan["steps"] = [
+            f"Verify the collection's actual lowest supported stable Ansible Core release and choose a minimum at or above {minimum}.",
+            "Open meta/runtime.yml and preserve its other settings. Add or update requires_ansible to the accurately supported range; keep any applicable upper bounds and exclusions.",
+            "Align the declared support range with the collection documentation and compatibility testing. This requirement describes supported Core versions; the shared units workflow separately owns the test matrix.",
+        ]
+        plan["example"] = {"language": "yaml", "content": f'requires_ansible: ">={version}"\n'}
+        plan["references"] = [guide]
     elif kind == "dependabot":
         plan["file"] = ".github/dependabot.yml (or the existing .github/dependabot.yaml)"
         plan["summary"] = f"Add a github-actions ecosystem entry to {slug}'s Dependabot configuration."

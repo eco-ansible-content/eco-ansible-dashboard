@@ -138,6 +138,8 @@ function complianceRequirement(check, report) {
     "SonarCloud workflow": "Call collections-standards/.github/workflows/sonarcloud.yml. PowerShell collections are exempt.",
     "GitHub workflow lint": "Call collections-standards/.github/workflows/gh-workflow-lint.yml. The central target must first expose workflow_call.",
     "Dependabot for GitHub Actions": "Configure Dependabot updates for github-actions.",
+    "Minimum supported Ansible Core": `Declare requires_ansible in meta/runtime.yml with no stable versions below Core ${report?.minimum_core_version || "2.16"}.`,
+    "Shared workflow commit pins": "Pin every collections-standards jobs.<job>.uses call to a full 40-character commit SHA.",
   };
   return requirements[check.title] || "";
 }
@@ -333,7 +335,9 @@ function render() {
   for (const id of ["triage-control", "label-control"]) byId(id).hidden = !isIssues;
   document.querySelectorAll("[data-view]").forEach(button => { const selected = button.dataset.view === view.mode; button.classList.toggle("active", selected); button.setAttribute("aria-pressed", String(selected)); });
   byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "New issues" : "Repository overview";
-  byId("view-description").textContent = isCompliance ? "All six central workflow files have adoption checks. Each must be called through its matching collections-standards target; a non-reusable target is a central blocker. PowerShell collections are exempt from units/Core coverage and SonarCloud." : isIssues ? "Open issues created in the past seven days. Triage reasons are shown beside each issue." : "Ansible Core support and CI coverage reflect the current default branch.";
+  const minimumCore = view.snapshot?.repositories.find(repo => repo.compliance?.minimum_core_version)?.compliance.minimum_core_version || "2.16";
+  byId("minimum-core-floor").textContent = minimumCore;
+  byId("view-description").textContent = isCompliance ? `Central workflow adoption, integration tests, Dependabot, and declared Core support >= ${minimumCore}. PowerShell collections are exempt from units/Core coverage and SonarCloud.` : isIssues ? "Open issues created in the past seven days. Triage reasons are shown beside each issue." : "Ansible Core support and CI coverage reflect the current default branch.";
   byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : "Health, compatibility, and new issues across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;

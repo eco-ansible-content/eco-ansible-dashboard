@@ -454,6 +454,27 @@ test("all new central workflow requirements appear in team exports and copied re
   assert.doesNotMatch(report, /### SonarCloud workflow|### GitHub workflow lint/);
 });
 
+test("minimum supported Core is displayed separately from the unit-test version policy", async () => {
+  const data = snapshot();
+  data.repositories = [detailedReportRepo()];
+  data.repositories[0].compliance.minimum_core_version = '2.18';
+  data.repositories[0].compliance.required_core_versions = ['99.99'];
+  data.repositories[0].compliance.checks.push({title: 'Minimum supported Ansible Core', status: 'fail', observed: 'requires_ansible: >=2.15', remediation: 'Update meta/runtime.yml'});
+  const app = await dashboard(data);
+  app.element('compliance-tab').listeners.get('click')();
+  assert.equal(app.element('minimum-core-floor').textContent, '2.18');
+  assert.match(app.element('view-description').textContent, /declared Core support >= 2.18/);
+  assert.doesNotMatch(app.element('view-description').textContent, /99.99/);
+  app.context.repo = data.repositories[0];
+  app.context.check = data.repositories[0].compliance.checks.at(-1);
+  assert.match(vm.runInContext('complianceRequirement(check, repo.compliance)', app.context), /meta\/runtime.yml.*Core 2.18/);
+  assert.match(vm.runInContext('complianceReportMarkdown(repo)', app.context), /\| Minimum supported Ansible Core \| requires_ansible: >=2.15 \| Fail \|/);
+  for (const format of ['md', 'csv']) {
+    app.context.format = format;
+    assert.match(vm.runInContext('teamComplianceReport(view.snapshot, format).content', app.context), /Minimum supported Ansible Core/);
+  }
+});
+
 test("team exports escape Markdown and CSV values and neutralize spreadsheet formulas", async () => {
   const app = await dashboard(snapshot());
   app.context.data = {repositories: [{full_name: '=HYPERLINK("bad")', group: 'Cloud, "team"\n雪 | <x>', compliance: {state: 'compliant', checks: [{title: '+title', status: 'pass'}]}}]};

@@ -9,10 +9,12 @@ import yaml
 
 if __package__:
     from .azure_ci import AzureTrace
+    from .core_support import DEFAULT_MINIMUM_CORE, core_support_result
     from .remediation import build_remediation, latest_standards_sha, reusable_workflow, standards_workflow_status
     from .compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 else:
     from azure_ci import AzureTrace
+    from core_support import DEFAULT_MINIMUM_CORE, core_support_result
     from remediation import build_remediation, latest_standards_sha, reusable_workflow, standards_workflow_status
     from compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 
@@ -21,6 +23,8 @@ STANDARD_TITLES = {
     "unit_core_versions": "Unit-test Ansible Core versions", "changelog": "Changelog fragment check",
     "docs_lint": "Documentation lint", "sonarcloud": "SonarCloud workflow", "workflow_lint": "GitHub workflow lint",
     "dependabot": "Dependabot for GitHub Actions",
+    "minimum_core_version": "Minimum supported Ansible Core",
+    "workflow_pins": "Shared workflow commit pins",
 }
 EXPRESSION = re.compile(r"\$\{\{\s*(matrix|inputs)\.([\w.-]+)\s*\}\}")
 STANDARDS_REPOSITORY = "eco-ansible-content/collections-standards"
@@ -37,6 +41,9 @@ POWERSHELL_EXEMPT = {"unit_tests", "unit_core_versions", "sonarcloud"}
 def validate_policy(policy):
     if not isinstance(policy, dict):
         raise ValueError("compliance must be an object")
+    minimum = policy.get("minimum_core_version", DEFAULT_MINIMUM_CORE)
+    if not isinstance(minimum, str) or not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", minimum):
+        raise ValueError("compliance.minimum_core_version must be a numeric major.minor or major.minor.patch string")
     exemptions = policy.get("powershell_repositories", [])
     if not isinstance(exemptions, list) or any(
         not isinstance(value, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", value) for value in exemptions
@@ -407,6 +414,15 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
            for item in (updates if isinstance(updates, list) else [])):
         record("dependabot", slug, dependabot_path, ref, "Dependabot github-actions entry")
 
+    minimum_core = policy.get("minimum_core_version", DEFAULT_MINIMUM_CORE)
+    runtime_errors = []
+    runtime = parse(slug, "meta/runtime.yml", ref, runtime_errors)
+    support_status, support_observed = core_support_result(runtime.get("requires_ansible"), minimum_core)
+    if runtime_errors:
+        support_status, support_observed = "unknown", "; ".join(runtime_errors) + ". The declared minimum Core version could not be verified."
+    if runtime:
+        record("minimum_core_version", slug, "meta/runtime.yml", ref, "Declared requires_ansible range")
+
     remediation = {
         "certification": "Call collections-standards/.github/workflows/certification.yml.",
         "unit_tests": "Call collections-standards/.github/workflows/units.yml.",
@@ -417,6 +433,8 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         "sonarcloud": "Call collections-standards/.github/workflows/sonarcloud.yml.",
         "workflow_lint": "Call collections-standards/.github/workflows/gh-workflow-lint.yml once it is reusable.",
         "dependabot": "Add a github-actions update entry to .github/dependabot.yml.",
+        "minimum_core_version": f"Declare an accurately supported requires_ansible range at or above {minimum_core} in meta/runtime.yml.",
+        "workflow_pins": "Pin every collections-standards workflow call to a full 40-character commit SHA.",
     }
     checks = []
     covered = tested | inferred
@@ -427,6 +445,17 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         status = "pass" if evidence[standard] else "unknown" if errors else "fail"
         observed = "; ".join(dict.fromkeys(item["label"] for item in evidence[standard])) or "No accepted configuration found."
         confidence = "explicit"
+        if standard == "minimum_core_version":
+            status, observed, errors = support_status, support_observed, []
+        if standard == "workflow_pins":
+            unpinned = [item for item in standards_workflows if not item["sha_pinned"]]
+            status = "fail" if unpinned else "unknown" if workflow_errors or not standards_workflows else "pass"
+            observed = ("Central workflow calls without full commit-SHA pins: " + "; ".join(f"{item['workflow']}@{item['ref']}" for item in unpinned) + "." if unpinned else
+                        "No central workflow calls could be verified for commit pinning." if not standards_workflows else
+                        "Some workflow sources could not be resolved; complete commit pinning could not be verified." if workflow_errors else
+                        f"All {len(standards_workflows)} inspected central workflow calls use full commit-SHA pins.")
+            errors = []
+            evidence[standard] = [{"url": item["caller_url"], "label": f"{item['workflow']}@{item['ref']}", "provider": "github_actions"} for item in standards_workflows]
         if standard in CENTRAL_REQUIRED:
             # Local commands, action wrappers, and matrices remain evidence,
             # but only the verified central counterpart grants a pass.
@@ -470,7 +499,7 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
             check["remediation_plan"] = plan
     state = "non_compliant" if "fail" in statuses else "unknown" if "unknown" in statuses else "compliant"
     return {"state": state, "profile": "powershell" if powershell else "standard",
-            "required_core_versions": [], "checks": checks, "basis": "default_branch_configuration",
+            "required_core_versions": [], "minimum_core_version": minimum_core, "checks": checks, "basis": "default_branch_configuration",
             "commit_sha": head_sha, "missing_versions": [], "remediation_standards_sha": standards_sha,
             "providers": providers, "discovery_complete": tree_complete, "integration_modes": sorted(integration_modes),
             "standards_workflows": standards_workflows}

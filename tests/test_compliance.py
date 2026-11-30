@@ -121,7 +121,7 @@ class ComplianceTests(unittest.TestCase):
 
     def test_reports_use_descriptive_identifiers(self):
         _, report, _ = evaluate()
-        self.assertEqual([check['id'] for check in report['checks']], ['certification', 'unit_tests', 'integration_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'workflow_lint', 'dependabot'])
+        self.assertEqual([check['id'] for check in report['checks']], ['certification', 'unit_tests', 'integration_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'workflow_lint', 'dependabot', 'minimum_core_version', 'workflow_pins'])
 
     def test_central_branches_and_tags_are_accepted_and_reported(self):
         for ref in ('main', '0.0.2', 'release/stable', 'v1.0+build'):
@@ -129,12 +129,14 @@ class ComplianceTests(unittest.TestCase):
             self.assertEqual(checks['certification']['status'], 'pass')
             self.assertEqual(report['standards_workflows'][0]['ref'], ref)
             self.assertFalse(report['standards_workflows'][0]['sha_pinned'])
+            self.assertEqual(checks['workflow_pins']['status'], 'fail')
 
     def test_central_docs_or_sonar_are_not_blanket_compliance_approval(self):
         for name, standard in (('docs-lint.yml', 'docs_lint'), ('sonarcloud.yml', 'sonarcloud'), ('gh-workflow-lint.yml', 'workflow_lint')):
             checks, report, _ = evaluate(central_caller(name), central_files())
             self.assertEqual(checks[standard]['status'], 'pass')
-            self.assertTrue(all(check['status'] == 'fail' for key, check in checks.items() if key != standard))
+            self.assertTrue(all(check['status'] == 'fail' for key, check in checks.items() if key not in {standard, 'workflow_pins'}))
+            self.assertEqual(checks['workflow_pins']['status'], 'pass')
             self.assertEqual(report['standards_workflows'][0]['workflow'], name)
 
     def test_central_calls_must_be_enabled_job_calls_and_not_step_uses_or_comments(self):
@@ -167,7 +169,8 @@ class ComplianceTests(unittest.TestCase):
 
     def test_complete_centralized_powershell_profile_still_requires_integration_and_dependabot(self):
         root = central_caller('certification.yml', 'changelog.yml', 'docs-lint.yml', 'gh-workflow-lint.yml') + '  integration:\n    steps: [{run: make integration}]\n'
-        files = {**central_files(), f'/repos/{SLUG}/contents/.github/dependabot.yml': 'updates: [{package-ecosystem: github-actions}]'}
+        files = {**central_files(), f'/repos/{SLUG}/contents/.github/dependabot.yml': 'updates: [{package-ecosystem: github-actions}]',
+                 f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"'}
         checks, report, _ = evaluate(root, files, {'powershell_repositories': [SLUG]})
         self.assertEqual(report['state'], 'compliant')
         self.assertEqual(checks['unit_tests']['status'], 'not_applicable')
@@ -211,7 +214,7 @@ class ComplianceTests(unittest.TestCase):
         self.assertTrue(any("Windows module coverage" in note for note in checks["integration_tests"]["notes"]))
         self.assertEqual(checks["changelog"]["status"], "fail")
         self.assertEqual(checks["dependabot"]["status"], "fail")
-        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["certification", "changelog", "docs_lint", "workflow_lint", "dependabot"])
+        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["certification", "changelog", "docs_lint", "workflow_lint", "dependabot", "minimum_core_version"])
 
     def test_azure_provider_is_not_inferred_from_domain_or_exemptions(self):
         tree = {"tree": [{"path": "ci/azure-pipelines-tests.yaml", "type": "blob"}]}
@@ -229,7 +232,8 @@ class ComplianceTests(unittest.TestCase):
     def test_missing_requirements_are_red_not_green(self):
         checks, result, _ = evaluate()
         self.assertEqual(result["state"], "non_compliant")
-        self.assertTrue(all(item["status"] == "fail" for item in checks.values()))
+        self.assertTrue(all(item["status"] == "fail" for key, item in checks.items() if key != 'workflow_pins'))
+        self.assertEqual(checks['workflow_pins']['status'], 'unknown')
 
     def test_complete_local_unit_matrix_no_longer_passes(self):
         checks, _, _ = evaluate(unit_workflow())
@@ -420,7 +424,7 @@ jobs:
         root = central_caller(*CENTRAL_WORKFLOWS) + """  integration:
     steps: [{run: make integration}]
 """
-        _, result, _ = evaluate(root, {**central_files(), f"/repos/{SLUG}/contents/.github/dependabot.yml": "updates: [{package-ecosystem: github-actions}]"}, {"required_core_versions": ["99.99"]})
+        _, result, _ = evaluate(root, {**central_files(), f"/repos/{SLUG}/contents/.github/dependabot.yml": "updates: [{package-ecosystem: github-actions}]", f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"'}, {"required_core_versions": ["99.99"]})
         self.assertEqual(result["state"], "compliant")
         self.assertEqual(result["required_core_versions"], [])
 
@@ -476,11 +480,57 @@ jobs:
     def test_an_otherwise_complete_collection_is_unverified_while_central_lint_is_not_reusable(self):
         root = central_caller(*(name for name in CENTRAL_WORKFLOWS if name != 'gh-workflow-lint.yml')) + '  integration:\n    steps: [{run: make integration}]\n'
         files = {f'/repos/{SLUG}/contents/.github/dependabot.yml': 'updates: [{package-ecosystem: github-actions}]',
+                 f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"',
                  f'/repos/{CENTRAL}/contents/.github/workflows/gh-workflow-lint.yml': 'on: [push, pull_request]\njobs: {lint: {steps: [{run: actionlint}]}}'}
         checks, report, _ = evaluate(root, files)
         self.assertEqual(report['state'], 'unknown')
         self.assertTrue(all(check['status'] == 'pass' for kind, check in checks.items() if kind != 'workflow_lint'))
         self.assertEqual(checks['workflow_lint']['status'], 'unknown')
+
+    def test_declared_core_floor_is_separate_from_shared_test_version_coverage(self):
+        checks, report, _ = evaluate(central_caller('units.yml'), {f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.9"'})
+        self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(checks['unit_core_versions']['status'], 'pass')
+        self.assertEqual(checks['minimum_core_version']['status'], 'fail')
+        self.assertEqual(report['minimum_core_version'], '2.16')
+        self.assertIn('/blob/head/meta/runtime.yml', checks['minimum_core_version']['sources'][0]['url'])
+
+    def test_core_floor_applies_to_powershell_and_supports_a_configurable_floor(self):
+        files = {f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.18"'}
+        checks, _, _ = evaluate(files=files, policy={'powershell_repositories': [SLUG], 'minimum_core_version': '2.20'})
+        self.assertEqual(checks['minimum_core_version']['status'], 'fail')
+        self.assertEqual(checks['sonarcloud']['status'], 'not_applicable')
+        checks, _, _ = evaluate(files=files, policy={'minimum_core_version': '2.18'})
+        self.assertEqual(checks['minimum_core_version']['status'], 'pass')
+
+    def test_missing_core_declaration_fails_but_unreadable_or_dynamic_metadata_is_unverified(self):
+        path = f'/repos/{SLUG}/contents/meta/runtime.yml'
+        checks, _, _ = evaluate()
+        self.assertEqual(checks['minimum_core_version']['status'], 'fail')
+        for content in (APIError(403, 'Unavailable'), 'requires_ansible: [invalid', 'requires_ansible: "${{ inputs.core }}"'):
+            checks, _, _ = evaluate(files={path: content})
+            self.assertEqual(checks['minimum_core_version']['status'], 'unknown')
+            self.assertNotIn('example', checks['minimum_core_version']['remediation_plan'])
+
+    def test_core_floor_policy_requires_a_numeric_version_string(self):
+        for value in (2.16, '>=2.16', '', None, 'invalid'):
+            with self.assertRaises(ValueError):
+                validate_policy({'minimum_core_version': value})
+
+    def test_an_unpinned_extra_central_call_is_not_hidden_by_a_pinned_counterpart(self):
+        root = central_caller('units.yml') + f'  alternate:\n    uses: {CENTRAL}/.github/workflows/units.yml@main\n'
+        checks, _, _ = evaluate(root)
+        self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(checks['unit_core_versions']['status'], 'pass')
+        self.assertEqual(checks['workflow_pins']['status'], 'fail')
+        self.assertIn('units.yml@main', checks['workflow_pins']['observed'])
+        self.assertEqual(len(checks['workflow_pins']['sources']), 2)
+
+    def test_full_sha_pins_pass_but_incomplete_discovery_is_unverified(self):
+        checks, _, _ = evaluate(central_caller('units.yml'))
+        self.assertEqual(checks['workflow_pins']['status'], 'pass')
+        checks, _, _ = evaluate(central_caller('units.yml'), tree=APIError(403, 'Unavailable'))
+        self.assertEqual(checks['workflow_pins']['status'], 'unknown')
 
 
 if __name__ == "__main__":

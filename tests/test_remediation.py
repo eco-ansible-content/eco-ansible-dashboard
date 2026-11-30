@@ -55,7 +55,7 @@ class RemediationTests(unittest.TestCase):
 
     def test_all_remediation_guidance_links_only_to_central_standards(self):
         prefix = f'https://github.com/eco-ansible-content/collections-standards/blob/{LATEST_SHA}/'
-        for kind in ('certification', 'unit_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'workflow_lint', 'dependabot', 'integration_tests'):
+        for kind in ('certification', 'unit_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'workflow_lint', 'dependabot', 'integration_tests', 'minimum_core_version', 'workflow_pins'):
             for status in ('fail', 'unknown'):
                 plan = self.plan(kind, status=status)
                 self.assertTrue(plan['references'])
@@ -149,6 +149,24 @@ class RemediationTests(unittest.TestCase):
             api = Mock(compatibility_cache={key: None})
             api.data.side_effect = [value]
             self.assertEqual(standards_workflow_status(api, LATEST_SHA, 'docs-lint.yml'), 'unavailable')
+
+    def test_core_floor_fix_preserves_metadata_and_uses_the_configured_floor(self):
+        plan = self.plan('minimum_core_version', policy={'minimum_core_version': '2.18'})
+        self.assertEqual(plan['file'], 'meta/runtime.yml')
+        self.assertEqual(document(plan['example']['content'])['requires_ansible'], '>=2.18.0')
+        self.assertIn('preserve its other settings', ' '.join(plan['steps']))
+        plan = self.plan('minimum_core_version', status='unknown')
+        self.assertIn('meta/runtime.yml', ' '.join(plan['steps']))
+        self.assertNotIn('example', plan)
+
+    def test_pin_fixes_preserve_caller_wiring_and_do_not_supply_unverified_yaml(self):
+        plan = self.plan('workflow_pins')
+        self.assertIn('@' + LATEST_SHA, ' '.join(plan['steps']))
+        self.assertIn('preserve its workflow path, triggers, permissions, inputs, and secret forwarding', ' '.join(plan['steps']))
+        self.assertNotIn('example', plan)
+        plan = self.plan('workflow_pins', ref=None)
+        self.assertIn('could not be resolved', ' '.join(plan['steps']))
+        self.assertNotIn('@main', str(plan))
 
 
 if __name__ == "__main__":
