@@ -121,7 +121,7 @@ class ComplianceTests(unittest.TestCase):
 
     def test_reports_use_descriptive_identifiers(self):
         _, report, _ = evaluate()
-        self.assertEqual([check['id'] for check in report['checks']], ['certification', 'unit_tests', 'integration_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'workflow_lint', 'dependabot', 'minimum_core_version', 'workflow_pins'])
+        self.assertEqual([check['id'] for check in report['checks']], ['certification', 'unit_tests', 'integration_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'dependabot', 'minimum_core_version', 'workflow_pins'])
 
     def test_central_branches_and_tags_are_accepted_and_reported(self):
         for ref in ('main', '0.0.2', 'release/stable', 'v1.0+build'):
@@ -132,7 +132,7 @@ class ComplianceTests(unittest.TestCase):
             self.assertEqual(checks['workflow_pins']['status'], 'fail')
 
     def test_central_docs_or_sonar_are_not_blanket_compliance_approval(self):
-        for name, standard in (('docs-lint.yml', 'docs_lint'), ('sonarcloud.yml', 'sonarcloud'), ('gh-workflow-lint.yml', 'workflow_lint')):
+        for name, standard in (('docs-lint.yml', 'docs_lint'), ('sonarcloud.yml', 'sonarcloud')):
             checks, report, _ = evaluate(central_caller(name), central_files())
             self.assertEqual(checks[standard]['status'], 'pass')
             self.assertTrue(all(check['status'] == 'fail' for key, check in checks.items() if key not in {standard, 'workflow_pins'}))
@@ -168,7 +168,7 @@ class ComplianceTests(unittest.TestCase):
         self.assertTrue(any(len(source.get('chain', [])) == 3 for source in checks['unit_tests']['sources']))
 
     def test_complete_centralized_powershell_profile_still_requires_integration_and_dependabot(self):
-        root = central_caller('certification.yml', 'changelog.yml', 'docs-lint.yml', 'gh-workflow-lint.yml') + '  integration:\n    steps: [{run: make integration}]\n'
+        root = central_caller('certification.yml', 'changelog.yml', 'docs-lint.yml') + '  integration:\n    steps: [{run: make integration}]\n'
         files = {**central_files(), f'/repos/{SLUG}/contents/.github/dependabot.yml': 'updates: [{package-ecosystem: github-actions}]',
                  f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"'}
         checks, report, _ = evaluate(root, files, {'powershell_repositories': [SLUG]})
@@ -214,7 +214,7 @@ class ComplianceTests(unittest.TestCase):
         self.assertTrue(any("Windows module coverage" in note for note in checks["integration_tests"]["notes"]))
         self.assertEqual(checks["changelog"]["status"], "fail")
         self.assertEqual(checks["dependabot"]["status"], "fail")
-        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["certification", "changelog", "docs_lint", "workflow_lint", "dependabot", "minimum_core_version"])
+        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["certification", "changelog", "docs_lint", "dependabot", "minimum_core_version"])
 
     def test_azure_provider_is_not_inferred_from_domain_or_exemptions(self):
         tree = {"tree": [{"path": "ci/azure-pipelines-tests.yaml", "type": "blob"}]}
@@ -443,31 +443,28 @@ jobs:
             self.assertEqual(checks[kind]['status'], 'fail')
         self.assertEqual(checks['integration_tests']['status'], 'pass')
 
-    def test_every_central_workflow_has_a_required_check_and_local_alternatives_do_not_pass(self):
-        self.assertEqual(set(CENTRAL_WORKFLOWS), {'certification.yml', 'units.yml', 'changelog.yml', 'docs-lint.yml', 'sonarcloud.yml', 'gh-workflow-lint.yml'})
+    def test_collection_facing_central_workflows_have_required_checks(self):
+        self.assertEqual(set(CENTRAL_WORKFLOWS), {'certification.yml', 'units.yml', 'changelog.yml', 'docs-lint.yml', 'sonarcloud.yml'})
         root = 'jobs: {local: {steps: [{run: antsibull-docs lint-collection-docs}, {run: sonar-scanner}, {run: actionlint}]}}'
         checks, _, _ = evaluate(root)
-        for kind in ('docs_lint', 'sonarcloud', 'workflow_lint'):
+        for kind in ('docs_lint', 'sonarcloud'):
             self.assertEqual(checks[kind]['status'], 'fail')
 
-    def test_non_reusable_central_lint_is_a_shared_blocker_even_without_a_local_caller(self):
+    def test_internal_lint_is_not_a_requirement_and_is_not_fetched(self):
         target = f'/repos/{CENTRAL}/contents/.github/workflows/gh-workflow-lint.yml'
         files = {target: 'on: {push: {}}\njobs: {lint: {steps: [{run: actionlint}]}}'}
         for caller in ('jobs: {}', central_caller('gh-workflow-lint.yml')):
-            checks, report, _ = evaluate(caller, files)
-            check = checks['workflow_lint']
-            self.assertEqual(check['status'], 'unknown')
-            self.assertIn('Central blocker', check['observed'])
-            self.assertNotIn('example', check['remediation_plan'])
-            self.assertIn('Make central', check['remediation'])
-            self.assertNotEqual(report['state'], 'compliant')
+            checks, report, api = evaluate(caller, files)
+            self.assertNotIn('workflow_lint', checks)
+            self.assertFalse(any('gh-workflow-lint.yml' in call.args[0] for call in api.data.call_args_list))
+            self.assertNotIn('gh-workflow-lint.yml', str(report))
 
     def test_no_new_workflow_gets_credit_from_the_wrong_counterpart_or_invalid_target(self):
-        for filename, kind in (('docs-lint.yml', 'docs_lint'), ('sonarcloud.yml', 'sonarcloud'), ('gh-workflow-lint.yml', 'workflow_lint')):
+        for filename, kind in (('docs-lint.yml', 'docs_lint'), ('sonarcloud.yml', 'sonarcloud')):
             target = f'/repos/{CENTRAL}/contents/.github/workflows/{filename}'
             checks, _, _ = evaluate(central_caller(filename), {target: 'jobs: {lint: {steps: []}}'})
             self.assertEqual(checks[kind]['status'], 'unknown')
-            for other in ('docs_lint', 'sonarcloud', 'workflow_lint'):
+            for other in ('docs_lint', 'sonarcloud'):
                 if other != kind:
                     self.assertNotEqual(checks[other]['status'], 'pass')
 
@@ -475,17 +472,25 @@ jobs:
         checks, _, _ = evaluate(policy={'powershell_repositories': [SLUG]})
         self.assertEqual(checks['sonarcloud']['status'], 'not_applicable')
         self.assertEqual(checks['docs_lint']['status'], 'fail')
-        self.assertEqual(checks['workflow_lint']['status'], 'fail')
 
-    def test_an_otherwise_complete_collection_is_unverified_while_central_lint_is_not_reusable(self):
-        root = central_caller(*(name for name in CENTRAL_WORKFLOWS if name != 'gh-workflow-lint.yml')) + '  integration:\n    steps: [{run: make integration}]\n'
+    def test_an_otherwise_complete_collection_passes_without_the_internal_lint(self):
+        root = central_caller(*CENTRAL_WORKFLOWS) + '  integration:\n    steps: [{run: make integration}]\n'
         files = {f'/repos/{SLUG}/contents/.github/dependabot.yml': 'updates: [{package-ecosystem: github-actions}]',
                  f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"',
                  f'/repos/{CENTRAL}/contents/.github/workflows/gh-workflow-lint.yml': 'on: [push, pull_request]\njobs: {lint: {steps: [{run: actionlint}]}}'}
-        checks, report, _ = evaluate(root, files)
-        self.assertEqual(report['state'], 'unknown')
-        self.assertTrue(all(check['status'] == 'pass' for kind, check in checks.items() if kind != 'workflow_lint'))
-        self.assertEqual(checks['workflow_lint']['status'], 'unknown')
+        for extra in ('', f'  internal_lint:\n    uses: {CENTRAL}/.github/workflows/gh-workflow-lint.yml@main\n'):
+            checks, report, _ = evaluate(root + extra, files)
+            self.assertEqual(report['state'], 'compliant')
+            self.assertEqual(len(checks), 10)
+            self.assertTrue(all(check['status'] == 'pass' for check in checks.values()))
+            self.assertNotIn('workflow_lint', checks)
+
+    def test_a_non_reusable_required_workflow_still_blocks_compliance(self):
+        target = f'/repos/{CENTRAL}/contents/.github/workflows/docs-lint.yml'
+        checks, _, _ = evaluate(files={target: 'on: [push]\njobs: {lint: {steps: []}}'})
+        self.assertEqual(checks['docs_lint']['status'], 'unknown')
+        self.assertIn('Central blocker', checks['docs_lint']['observed'])
+        self.assertNotIn('example', checks['docs_lint']['remediation_plan'])
 
     def test_declared_core_floor_is_separate_from_shared_test_version_coverage(self):
         checks, report, _ = evaluate(central_caller('units.yml'), {f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.9"'})

@@ -434,24 +434,22 @@ test("all new central workflow requirements appear in team exports and copied re
   data.repositories = [detailedReportRepo()];
   data.repositories[0].compliance.checks.push(
     {title: 'Documentation lint', status: 'fail', observed: 'Missing docs-lint.yml', remediation: 'Call shared docs-lint.yml'},
-    {title: 'SonarCloud workflow', status: 'not_applicable', observed: 'PowerShell exemption'},
-    {title: 'GitHub workflow lint', status: 'unknown', observed: 'Central blocker: workflow_call is missing'}
+    {title: 'SonarCloud workflow', status: 'not_applicable', observed: 'PowerShell exemption'}
   );
   const app = await dashboard(data);
   app.context.repo = data.repositories[0];
   const markdown = vm.runInContext('teamComplianceReport(view.snapshot, "md").content', app.context);
   const csv = vm.runInContext('teamComplianceReport(view.snapshot, "csv").content', app.context);
   const report = vm.runInContext('complianceReportMarkdown(repo)', app.context);
-  for (const title of ['Documentation lint', 'SonarCloud workflow', 'GitHub workflow lint']) {
+  for (const title of ['Documentation lint', 'SonarCloud workflow']) {
     assert.ok(markdown.includes(title));
     assert.ok(csv.includes(title));
     assert.ok(report.includes(title));
     app.context.check = {title};
     assert.match(vm.runInContext('complianceRequirement(check)', app.context), /collections-standards\/\.github\/workflows\//);
   }
-  assert.match(report, /\| GitHub workflow lint \| Central blocker: workflow_call is missing \| Not verified \|/);
   assert.match(report, /### Documentation lint\n\nCall shared docs-lint.yml/);
-  assert.doesNotMatch(report, /### SonarCloud workflow|### GitHub workflow lint/);
+  assert.doesNotMatch(report, /### SonarCloud workflow/);
 });
 
 test("minimum supported Core is displayed separately from the unit-test version policy", async () => {

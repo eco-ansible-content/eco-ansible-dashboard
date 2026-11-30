@@ -136,7 +136,6 @@ function complianceRequirement(check, report) {
     "Changelog fragment check": "Call collections-standards/.github/workflows/changelog.yml.",
     "Documentation lint": "Call collections-standards/.github/workflows/docs-lint.yml.",
     "SonarCloud workflow": "Call collections-standards/.github/workflows/sonarcloud.yml. PowerShell collections are exempt.",
-    "GitHub workflow lint": "Call collections-standards/.github/workflows/gh-workflow-lint.yml. The central target must first expose workflow_call.",
     "Dependabot for GitHub Actions": "Configure Dependabot updates for github-actions.",
     "Minimum supported Ansible Core": `Declare requires_ansible in meta/runtime.yml with no stable versions below Core ${report?.minimum_core_version || "2.16"}.`,
     "Shared workflow commit pins": "Pin every collections-standards jobs.<job>.uses call to a full 40-character commit SHA.",

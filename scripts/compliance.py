@@ -21,7 +21,7 @@ else:
 STANDARD_TITLES = {
     "certification": "Collection certification", "unit_tests": "Unit tests", "integration_tests": "Integration tests",
     "unit_core_versions": "Unit-test Ansible Core versions", "changelog": "Changelog fragment check",
-    "docs_lint": "Documentation lint", "sonarcloud": "SonarCloud workflow", "workflow_lint": "GitHub workflow lint",
+    "docs_lint": "Documentation lint", "sonarcloud": "SonarCloud workflow",
     "dependabot": "Dependabot for GitHub Actions",
     "minimum_core_version": "Minimum supported Ansible Core",
     "workflow_pins": "Shared workflow commit pins",
@@ -32,7 +32,7 @@ STANDARDS_REPOSITORY = "eco-ansible-content/collections-standards"
 # central repository. Each counterpart grants only its corresponding requirement.
 CENTRAL_WORKFLOWS = {
     "certification.yml": ("certification",), "units.yml": ("unit_tests", "unit_core_versions"), "changelog.yml": ("changelog",),
-    "docs-lint.yml": ("docs_lint",), "sonarcloud.yml": ("sonarcloud",), "gh-workflow-lint.yml": ("workflow_lint",),
+    "docs-lint.yml": ("docs_lint",), "sonarcloud.yml": ("sonarcloud",),
 }
 CENTRAL_REQUIRED = {standard: filename for filename, standards in CENTRAL_WORKFLOWS.items() for standard in standards}
 POWERSHELL_EXEMPT = {"unit_tests", "unit_core_versions", "sonarcloud"}
@@ -189,6 +189,10 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         rows, unresolved = matrix_rows(job)
         steps = [step for step in job.get("steps", []) if enabled(step)] if isinstance(job.get("steps", []), list) else []
         used = str(job.get("uses", ""))
+        # This is the standards repository's own CI, not a collection-facing
+        # reusable workflow. It grants no requirement and is outside pin checks.
+        if used.split("@", 1)[0].lower() == STANDARDS_REPOSITORY + "/.github/workflows/gh-workflow-lint.yml":
+            return
         central_prefix = STANDARDS_REPOSITORY + "/.github/workflows/"
         if used.lower().startswith(central_prefix):
             pointer = re.fullmatch(r"[\w.-]+/[\w.-]+/\.github/workflows/[\w.-]+\.ya?ml@(\S+)", used)
@@ -431,7 +435,6 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         "changelog": "Call collections-standards/.github/workflows/changelog.yml.",
         "docs_lint": "Call collections-standards/.github/workflows/docs-lint.yml.",
         "sonarcloud": "Call collections-standards/.github/workflows/sonarcloud.yml.",
-        "workflow_lint": "Call collections-standards/.github/workflows/gh-workflow-lint.yml once it is reusable.",
         "dependabot": "Add a github-actions update entry to .github/dependabot.yml.",
         "minimum_core_version": f"Declare an accurately supported requires_ansible range at or above {minimum_core} in meta/runtime.yml.",
         "workflow_pins": "Pin every collections-standards workflow call to a full 40-character commit SHA.",

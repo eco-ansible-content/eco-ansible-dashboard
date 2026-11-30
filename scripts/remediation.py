@@ -87,7 +87,7 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         f"After merging into {branch}, check this requirement again when the dashboard shows a snapshot collected after the merge.",
     ]}
     workflow = {"certification": "certification", "unit_tests": "units", "unit_core_versions": "units", "changelog": "changelog",
-                "docs_lint": "docs-lint", "sonarcloud": "sonarcloud", "workflow_lint": "gh-workflow-lint"}.get(kind)
+                "docs_lint": "docs-lint", "sonarcloud": "sonarcloud"}.get(kind)
     if workflow and workflow_status == "not_reusable":
         plan["summary"] = f"Make central {workflow}.yml reusable before adding collection callers."
         plan["steps"] = [
@@ -123,8 +123,7 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
 
     if workflow:
         pattern = {"certification": r"certificat", "units": r"unit", "changelog": r"changelog",
-                   "docs-lint": r"doc.*lint|extra-doc|docsite", "sonarcloud": r"sonar",
-                   "gh-workflow-lint": r"workflow[-_]lint|actionlint|zizmor"}[workflow]
+                   "docs-lint": r"doc.*lint|extra-doc|docsite", "sonarcloud": r"sonar"}[workflow]
         filename = next((path for path in paths if re.search(pattern, path, re.I)), f".github/workflows/{workflow}.yml")
         plan["file"] = filename
         plan["summary"] = f"In {slug}, configure {filename} to call the shared {workflow}.yml workflow."
@@ -153,15 +152,13 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
             trigger = f'on:\n  push:\n    branches: [{json.dumps(branch)}, "stable-*"]\n  pull_request:\n  schedule:\n    - cron: "0 6 * * *"\n'
         if workflow == "sonarcloud":
             trigger = 'on:\n  workflow_run:\n    workflows: [Units]\n    types: [completed]\n'
-        if workflow == "gh-workflow-lint":
-            trigger = f'on:\n  push:\n    branches: [{json.dumps(branch)}]\n  pull_request:\n'
-        title = {"units": "Units", "sonarcloud": "SonarCloud", "docs-lint": "Docs lint", "gh-workflow-lint": "GitHub workflow lint"}.get(workflow, workflow.title())
+        title = {"units": "Units", "sonarcloud": "SonarCloud", "docs-lint": "Docs lint"}.get(workflow, workflow.title())
         permissions = "  contents: read\n" + ("  actions: read\n  pull-requests: read\n" if workflow == "sonarcloud" else "")
         content = f"name: {title}\n\n{trigger}\npermissions:\n{permissions}\njobs:\n  {workflow}:\n    uses: {STANDARDS_REPO}/.github/workflows/{workflow}.yml@{ref}\n"
         if workflow == "sonarcloud":
             content += "    secrets:\n      SONAR_TOKEN: ${{ secrets.ANSIBLE_COLLECTIONS_ORG_SONAR_TOKEN_CICD_BOT }}\n"
         plan["example"] = {"language": "yaml", "content": content}
-        target = f".github/workflows/{workflow}.yml" if workflow == "gh-workflow-lint" else f"examples/{workflow}.yml"
+        target = f"examples/{workflow}.yml"
         plan["references"] = [{"label": f"Central standards — {workflow} caller instructions", "url": f"{standards_url}/{target}"}]
     elif kind == "workflow_pins":
         plan["file"] = ".github/workflows/*.yml or *.yaml — central workflow callers"

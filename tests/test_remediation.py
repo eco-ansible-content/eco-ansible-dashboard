@@ -55,7 +55,7 @@ class RemediationTests(unittest.TestCase):
 
     def test_all_remediation_guidance_links_only_to_central_standards(self):
         prefix = f'https://github.com/eco-ansible-content/collections-standards/blob/{LATEST_SHA}/'
-        for kind in ('certification', 'unit_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'workflow_lint', 'dependabot', 'integration_tests', 'minimum_core_version', 'workflow_pins'):
+        for kind in ('certification', 'unit_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'dependabot', 'integration_tests', 'minimum_core_version', 'workflow_pins'):
             for status in ('fail', 'unknown'):
                 plan = self.plan(kind, status=status)
                 self.assertTrue(plan['references'])
@@ -108,7 +108,7 @@ class RemediationTests(unittest.TestCase):
         self.assertEqual(api.data.call_count, 1)
 
     def test_docs_and_sonar_examples_use_the_matching_sha_pinned_target_and_triggers(self):
-        for kind, workflow in (('docs_lint', 'docs-lint'), ('sonarcloud', 'sonarcloud'), ('workflow_lint', 'gh-workflow-lint')):
+        for kind, workflow in (('docs_lint', 'docs-lint'), ('sonarcloud', 'sonarcloud')):
             plan = self.plan(kind)
             data = document(plan['example']['content'])
             self.assertEqual(data['jobs'][workflow]['uses'], f'{STANDARDS_REPO}/.github/workflows/{workflow}.yml@{LATEST_SHA}')
@@ -124,11 +124,11 @@ class RemediationTests(unittest.TestCase):
                 self.assertIn('schedule', data['on'])
 
     def test_non_reusable_and_unverified_targets_never_get_invalid_copyable_callers(self):
-        check = {'id': 'workflow_lint', 'title': 'GitHub workflow lint', 'status': 'unknown', 'observed': 'Central blocker'}
+        check = {'id': 'docs_lint', 'title': 'Documentation lint', 'status': 'unknown', 'observed': 'Central blocker'}
         plan = build_remediation(self.repo, check, [], {}, 'head', LATEST_SHA, 'not_reusable')
         self.assertNotIn('example', plan)
         self.assertIn('workflow_call', ' '.join(plan['steps']))
-        self.assertIn(f'/blob/{LATEST_SHA}/.github/workflows/gh-workflow-lint.yml', plan['references'][0]['url'])
+        self.assertIn(f'/blob/{LATEST_SHA}/.github/workflows/docs-lint.yml', plan['references'][0]['url'])
         check['status'] = 'fail'
         plan = build_remediation(self.repo, check, [], {}, 'head', LATEST_SHA, 'unavailable')
         self.assertNotIn('example', plan)
@@ -138,8 +138,8 @@ class RemediationTests(unittest.TestCase):
         api = Mock(compatibility_cache={})
         api.data.return_value = {'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(b'on: workflow_call\njobs: {lint: {steps: []}}').decode()}
         for _ in range(2):
-            self.assertEqual(standards_workflow_status(api, LATEST_SHA, 'gh-workflow-lint.yml'), 'reusable')
-        api.data.assert_called_once_with(f'/repos/{STANDARDS_REPO}/contents/.github/workflows/gh-workflow-lint.yml', {'ref': LATEST_SHA})
+            self.assertEqual(standards_workflow_status(api, LATEST_SHA, 'docs-lint.yml'), 'reusable')
+        api.data.assert_called_once_with(f'/repos/{STANDARDS_REPO}/contents/.github/workflows/docs-lint.yml', {'ref': LATEST_SHA})
 
     def test_incomplete_cached_reads_and_malformed_responses_do_not_crash_target_checks(self):
         key = (STANDARDS_REPO, '.github/workflows/docs-lint.yml', LATEST_SHA)
