@@ -1,7 +1,7 @@
 import unittest
 
 from scripts.compatibility import document
-from scripts.remediation import STANDARDS_REPO, build_remediation, latest_standards_sha
+from scripts.remediation import STANDARDS_REPO, build_remediation, latest_standards_sha, standards_workflow_status
 from unittest.mock import Mock
 
 LATEST_SHA = "a" * 40
@@ -55,7 +55,7 @@ class RemediationTests(unittest.TestCase):
 
     def test_all_remediation_guidance_links_only_to_central_standards(self):
         prefix = f'https://github.com/eco-ansible-content/collections-standards/blob/{LATEST_SHA}/'
-        for kind in ('certification', 'unit_tests', 'unit_core_versions', 'changelog', 'dependabot', 'integration_tests'):
+        for kind in ('certification', 'unit_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'workflow_lint', 'dependabot', 'integration_tests'):
             for status in ('fail', 'unknown'):
                 plan = self.plan(kind, status=status)
                 self.assertTrue(plan['references'])
@@ -106,6 +106,49 @@ class RemediationTests(unittest.TestCase):
         api.data.return_value = {"private": True}
         self.assertIsNone(latest_standards_sha(api))
         self.assertEqual(api.data.call_count, 1)
+
+    def test_docs_and_sonar_examples_use_the_matching_sha_pinned_target_and_triggers(self):
+        for kind, workflow in (('docs_lint', 'docs-lint'), ('sonarcloud', 'sonarcloud'), ('workflow_lint', 'gh-workflow-lint')):
+            plan = self.plan(kind)
+            data = document(plan['example']['content'])
+            self.assertEqual(data['jobs'][workflow]['uses'], f'{STANDARDS_REPO}/.github/workflows/{workflow}.yml@{LATEST_SHA}')
+            self.assertNotIn('@main', str(plan))
+            if kind == 'sonarcloud':
+                self.assertEqual(data['on']['workflow_run']['workflows'], ['Units'])
+                self.assertEqual(data['on']['workflow_run']['types'], ['completed'])
+                self.assertIn('SONAR_TOKEN', data['jobs'][workflow]['secrets'])
+                self.assertEqual(data['permissions']['actions'], 'read')
+            elif kind == 'docs_lint':
+                self.assertIn('push', data['on'])
+                self.assertIn('pull_request', data['on'])
+                self.assertIn('schedule', data['on'])
+
+    def test_non_reusable_and_unverified_targets_never_get_invalid_copyable_callers(self):
+        check = {'id': 'workflow_lint', 'title': 'GitHub workflow lint', 'status': 'unknown', 'observed': 'Central blocker'}
+        plan = build_remediation(self.repo, check, [], {}, 'head', LATEST_SHA, 'not_reusable')
+        self.assertNotIn('example', plan)
+        self.assertIn('workflow_call', ' '.join(plan['steps']))
+        self.assertIn(f'/blob/{LATEST_SHA}/.github/workflows/gh-workflow-lint.yml', plan['references'][0]['url'])
+        check['status'] = 'fail'
+        plan = build_remediation(self.repo, check, [], {}, 'head', LATEST_SHA, 'unavailable')
+        self.assertNotIn('example', plan)
+
+    def test_target_reusability_is_read_once_at_the_resolved_hash(self):
+        import base64
+        api = Mock(compatibility_cache={})
+        api.data.return_value = {'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(b'on: workflow_call\njobs: {lint: {steps: []}}').decode()}
+        for _ in range(2):
+            self.assertEqual(standards_workflow_status(api, LATEST_SHA, 'gh-workflow-lint.yml'), 'reusable')
+        api.data.assert_called_once_with(f'/repos/{STANDARDS_REPO}/contents/.github/workflows/gh-workflow-lint.yml', {'ref': LATEST_SHA})
+
+    def test_incomplete_cached_reads_and_malformed_responses_do_not_crash_target_checks(self):
+        key = (STANDARDS_REPO, '.github/workflows/docs-lint.yml', LATEST_SHA)
+        for value in ({'type': 'file', 'encoding': 'base64', 'content': None},
+                      {'type': 'file', 'encoding': 'base64', 'content': 'bad', 'size': 'invalid'},
+                      RuntimeError('Unavailable')):
+            api = Mock(compatibility_cache={key: None})
+            api.data.side_effect = [value]
+            self.assertEqual(standards_workflow_status(api, LATEST_SHA, 'docs-lint.yml'), 'unavailable')
 
 
 if __name__ == "__main__":

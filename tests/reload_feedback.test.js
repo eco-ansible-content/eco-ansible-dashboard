@@ -429,6 +429,31 @@ test("team Markdown exports every repository and requirement independently of fi
   assert.doesNotMatch(report.content, /How to fix|Wire the existing|Provider warning/);
 });
 
+test("all new central workflow requirements appear in team exports and copied reports", async () => {
+  const data = snapshot();
+  data.repositories = [detailedReportRepo()];
+  data.repositories[0].compliance.checks.push(
+    {title: 'Documentation lint', status: 'fail', observed: 'Missing docs-lint.yml', remediation: 'Call shared docs-lint.yml'},
+    {title: 'SonarCloud workflow', status: 'not_applicable', observed: 'PowerShell exemption'},
+    {title: 'GitHub workflow lint', status: 'unknown', observed: 'Central blocker: workflow_call is missing'}
+  );
+  const app = await dashboard(data);
+  app.context.repo = data.repositories[0];
+  const markdown = vm.runInContext('teamComplianceReport(view.snapshot, "md").content', app.context);
+  const csv = vm.runInContext('teamComplianceReport(view.snapshot, "csv").content', app.context);
+  const report = vm.runInContext('complianceReportMarkdown(repo)', app.context);
+  for (const title of ['Documentation lint', 'SonarCloud workflow', 'GitHub workflow lint']) {
+    assert.ok(markdown.includes(title));
+    assert.ok(csv.includes(title));
+    assert.ok(report.includes(title));
+    app.context.check = {title};
+    assert.match(vm.runInContext('complianceRequirement(check)', app.context), /collections-standards\/\.github\/workflows\//);
+  }
+  assert.match(report, /\| GitHub workflow lint \| Central blocker: workflow_call is missing \| Not verified \|/);
+  assert.match(report, /### Documentation lint\n\nCall shared docs-lint.yml/);
+  assert.doesNotMatch(report, /### SonarCloud workflow|### GitHub workflow lint/);
+});
+
 test("team exports escape Markdown and CSV values and neutralize spreadsheet formulas", async () => {
   const app = await dashboard(snapshot());
   app.context.data = {repositories: [{full_name: '=HYPERLINK("bad")', group: 'Cloud, "team"\n雪 | <x>', compliance: {state: 'compliant', checks: [{title: '+title', status: 'pass'}]}}]};

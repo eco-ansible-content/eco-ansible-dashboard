@@ -134,6 +134,9 @@ function complianceRequirement(check, report) {
     "Integration tests": "Configure integration testing; no specific Core version set is required.",
     "Unit-test Ansible Core versions": "Delegate Core-version coverage to collections-standards/.github/workflows/units.yml. Local version matrices do not satisfy this requirement.",
     "Changelog fragment check": "Call collections-standards/.github/workflows/changelog.yml.",
+    "Documentation lint": "Call collections-standards/.github/workflows/docs-lint.yml.",
+    "SonarCloud workflow": "Call collections-standards/.github/workflows/sonarcloud.yml. PowerShell collections are exempt.",
+    "GitHub workflow lint": "Call collections-standards/.github/workflows/gh-workflow-lint.yml. The central target must first expose workflow_call.",
     "Dependabot for GitHub Actions": "Configure Dependabot updates for github-actions.",
   };
   return requirements[check.title] || "";
@@ -330,7 +333,7 @@ function render() {
   for (const id of ["triage-control", "label-control"]) byId(id).hidden = !isIssues;
   document.querySelectorAll("[data-view]").forEach(button => { const selected = button.dataset.view === view.mode; button.classList.toggle("active", selected); button.setAttribute("aria-pressed", String(selected)); });
   byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "New issues" : "Repository overview";
-  byId("view-description").textContent = isCompliance ? "Certification, units, and changelog checks must call the matching collections-standards workflows. Core-version coverage is managed centrally. PowerShell collections are exempt from unit-test requirements." : isIssues ? "Open issues created in the past seven days. Triage reasons are shown beside each issue." : "Ansible Core support and CI coverage reflect the current default branch.";
+  byId("view-description").textContent = isCompliance ? "All six central workflow files have adoption checks. Each must be called through its matching collections-standards target; a non-reusable target is a central blocker. PowerShell collections are exempt from units/Core coverage and SonarCloud." : isIssues ? "Open issues created in the past seven days. Triage reasons are shown beside each issue." : "Ansible Core support and CI coverage reflect the current default branch.";
   byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : "Health, compatibility, and new issues across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;

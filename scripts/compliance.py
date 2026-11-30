@@ -9,28 +9,29 @@ import yaml
 
 if __package__:
     from .azure_ci import AzureTrace
-    from .remediation import build_remediation, latest_standards_sha
+    from .remediation import build_remediation, latest_standards_sha, reusable_workflow, standards_workflow_status
     from .compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 else:
     from azure_ci import AzureTrace
-    from remediation import build_remediation, latest_standards_sha
+    from remediation import build_remediation, latest_standards_sha, reusable_workflow, standards_workflow_status
     from compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 
 STANDARD_TITLES = {
     "certification": "Collection certification", "unit_tests": "Unit tests", "integration_tests": "Integration tests",
     "unit_core_versions": "Unit-test Ansible Core versions", "changelog": "Changelog fragment check",
+    "docs_lint": "Documentation lint", "sonarcloud": "SonarCloud workflow", "workflow_lint": "GitHub workflow lint",
     "dependabot": "Dependabot for GitHub Actions",
 }
 EXPRESSION = re.compile(r"\$\{\{\s*(matrix|inputs)\.([\w.-]+)\s*\}\}")
 STANDARDS_REPOSITORY = "eco-ansible-content/collections-standards"
 # These are accepted entry points, not a blanket approval of any file in the
-# central repository. Docs/Sonar adoption is recorded without adding new policy.
+# central repository. Each counterpart grants only its corresponding requirement.
 CENTRAL_WORKFLOWS = {
     "certification.yml": ("certification",), "units.yml": ("unit_tests", "unit_core_versions"), "changelog.yml": ("changelog",),
-    "docs-lint.yml": (), "sonarcloud.yml": (),
+    "docs-lint.yml": ("docs_lint",), "sonarcloud.yml": ("sonarcloud",), "gh-workflow-lint.yml": ("workflow_lint",),
 }
-CENTRAL_REQUIRED = {"certification": "certification.yml", "unit_tests": "units.yml",
-                    "unit_core_versions": "units.yml", "changelog": "changelog.yml"}
+CENTRAL_REQUIRED = {standard: filename for filename, standards in CENTRAL_WORKFLOWS.items() for standard in standards}
+POWERSHELL_EXEMPT = {"unit_tests", "unit_core_versions", "sonarcloud"}
 
 
 def validate_policy(policy):
@@ -298,8 +299,7 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                     # owns its implementation, including the unit-test matrix.
                     called = parse(called_owner, called_path, called_ref, workflow_errors)
                     filename = called_path.removeprefix(".github/workflows/")
-                    triggers = called.get("on", {})
-                    valid = isinstance(triggers, dict) and "workflow_call" in triggers and isinstance(called.get("jobs"), dict) and any(enabled(item) for item in called["jobs"].values())
+                    valid = reusable_workflow(called)
                     invocation = {"workflow": filename, "ref": called_ref,
                                   "status": "verified" if valid else "not_verified",
                                   "sha_pinned": bool(re.fullmatch(r"[a-fA-F0-9]{40}", called_ref)),
@@ -413,10 +413,15 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         "integration_tests": "Add an integration-test job using an accepted action, reusable workflow, make integration, or ansible-test integration.",
         "unit_core_versions": "Delegate Core-version coverage to collections-standards/.github/workflows/units.yml.",
         "changelog": "Call collections-standards/.github/workflows/changelog.yml.",
+        "docs_lint": "Call collections-standards/.github/workflows/docs-lint.yml.",
+        "sonarcloud": "Call collections-standards/.github/workflows/sonarcloud.yml.",
+        "workflow_lint": "Call collections-standards/.github/workflows/gh-workflow-lint.yml once it is reusable.",
         "dependabot": "Add a github-actions update entry to .github/dependabot.yml.",
     }
     checks = []
     covered = tested | inferred
+    standards_sha = latest_standards_sha(api)
+    availability = {filename: standards_workflow_status(api, standards_sha, filename) for filename in CENTRAL_WORKFLOWS}
     for standard, title in STANDARD_TITLES.items():
         errors = dependabot_errors if standard == "dependabot" else workflow_errors + (test_uncertainty if standard in {"unit_tests", "integration_tests", "unit_core_versions"} else [])
         status = "pass" if evidence[standard] else "unknown" if errors else "fail"
@@ -431,6 +436,10 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                 observed = f"Required shared workflow {CENTRAL_REQUIRED[standard]} not verified." if errors else f"Missing required shared workflow: {CENTRAL_REQUIRED[standard]}."
                 if evidence[standard]:
                     observed += " Collection-managed configuration was detected; it does not satisfy the centralized workflow requirement."
+                if availability[CENTRAL_REQUIRED[standard]] == "not_reusable":
+                    status = "unknown"
+                    observed = f"Central blocker: {CENTRAL_REQUIRED[standard]} does not expose workflow_call with an enabled job at the latest inspected commit. A valid reusable caller cannot be configured until collections-standards exposes this workflow."
+                    record(standard, STANDARDS_REPOSITORY, f".github/workflows/{CENTRAL_REQUIRED[standard]}", standards_sha, "Central workflow is not reusable")
         if standard == "unit_core_versions":
             if standard in centrally_managed:
                 confidence = "delegated"
@@ -443,7 +452,9 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                 observed += " Includes versions inferred from extra_matrix_entries."
         if status == "unknown" and errors:
             observed += " " + "; ".join(dict.fromkeys(errors)) + "."
-        if powershell and standard in {"unit_tests", "unit_core_versions"}:
+        if standard == "sonarcloud":
+            check_notes[standard].append("Workflow adoption is checked; secret existence, coverage artifacts, and the SonarCloud quality gate are not verified.")
+        if powershell and standard in POWERSHELL_EXEMPT:
             status, observed = "not_applicable", "Exempt: configured as a PowerShell module collection."
             check_notes[standard] = []
         checks.append({"id": standard, "title": title, "status": status, "observed": observed,
@@ -451,9 +462,9 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                        "confidence": confidence, "basis": "centralized_workflow" if standard in centrally_managed else "configuration",
                        "sources": evidence[standard], "notes": check_notes[standard]})
     statuses = {check["status"] for check in checks}
-    standards_sha = latest_standards_sha(api) if statuses & {"fail", "unknown"} else None
     for check in checks:
-        plan = build_remediation(repo, check, providers, policy, head_sha, standards_sha)
+        filename = CENTRAL_REQUIRED.get(check["id"])
+        plan = build_remediation(repo, check, providers, policy, head_sha, standards_sha, availability.get(filename, "reusable"))
         if plan:
             check["remediation"] = plan["summary"]
             check["remediation_plan"] = plan

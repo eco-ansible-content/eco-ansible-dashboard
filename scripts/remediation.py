@@ -1,8 +1,49 @@
 """Repository-specific, evidence-linked guidance; never modifies monitored repos."""
+import base64
 import json
 import re
 
+import yaml
+
+if __package__:
+    from .compatibility import document
+else:
+    from compatibility import document
+
 STANDARDS_REPO = "eco-ansible-content/collections-standards"
+
+
+def reusable_workflow(data):
+    triggers = data.get("on", {})
+    callable_trigger = "workflow_call" in triggers if isinstance(triggers, (dict, list)) else triggers == "workflow_call"
+    jobs = data.get("jobs", {})
+    return callable_trigger and isinstance(jobs, dict) and any(
+        isinstance(job, dict) and all(str(job.get(key, "")).strip().lower() not in {"false", "${{ false }}"}
+                                     for key in ("if", "condition")) for job in jobs.values())
+
+
+def standards_workflow_status(api, sha, filename):
+    """Inspect each suggested target at the resolved SHA once per collection run."""
+    if not sha:
+        return "unavailable"
+    cache = getattr(api, "compatibility_cache", None)
+    if cache is None:
+        cache = api.compatibility_cache = {}
+    key = (STANDARDS_REPO, sha, filename, "reusability")
+    if key not in cache:
+        cache[key] = "unavailable"
+        try:
+            path = f".github/workflows/{filename}"
+            file_key = (STANDARDS_REPO, path, sha)
+            if not isinstance(cache.get(file_key), str):
+                data = api.data(f"/repos/{STANDARDS_REPO}/contents/{path}", {"ref": sha})
+                if not isinstance(data, dict) or data.get("type") != "file" or data.get("encoding") != "base64" or data.get("size", 0) > 500_000:
+                    return cache[key]
+                cache[file_key] = base64.b64decode(data["content"]).decode("utf-8")
+            cache[key] = "reusable" if reusable_workflow(document(cache[file_key])) else "not_reusable"
+        except (RuntimeError, ValueError, TypeError, KeyError, UnicodeError, yaml.YAMLError):
+            pass
+    return cache[key]
 
 
 def latest_standards_sha(api):
@@ -28,7 +69,7 @@ def latest_standards_sha(api):
     return cache[key]
 
 
-def build_remediation(repo, check, providers, policy, commit, standards_sha=None):
+def build_remediation(repo, check, providers, policy, commit, standards_sha=None, workflow_status="reusable"):
     if check["status"] not in {"fail", "unknown"}:
         return None
     slug, branch = repo["full_name"], repo.get("default_branch") or "main"
@@ -43,6 +84,17 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         f"Open a pull request in {slug} and confirm the affected workflow runs on the intended runner and test targets.",
         f"After merging into {branch}, check this requirement again when the dashboard shows a snapshot collected after the merge.",
     ]}
+    workflow = {"certification": "certification", "unit_tests": "units", "unit_core_versions": "units", "changelog": "changelog",
+                "docs_lint": "docs-lint", "sonarcloud": "sonarcloud", "workflow_lint": "gh-workflow-lint"}.get(kind)
+    if workflow and workflow_status == "not_reusable":
+        plan["summary"] = f"Make central {workflow}.yml reusable before adding collection callers."
+        plan["steps"] = [
+            f"The required central .github/workflows/{workflow}.yml file does not declare workflow_call with an enabled job at the latest inspected commit. GitHub cannot execute it as a reusable workflow.",
+            "Request a change in collections-standards to expose this check through a reusable workflow while preserving its existing CI behavior. Do not add a caller that GitHub will reject.",
+            f"After that central change is merged, refresh this dashboard snapshot and use the resulting full-SHA caller for {slug}.",
+        ]
+        plan["references"] = [{"label": "Central workflow requiring workflow_call", "url": f"{standards_url}/.github/workflows/{workflow}.yml" if ref else standards_url}]
+        return plan
     if check["status"] == "unknown":
         plan["summary"] = f"Verify the existing {check['title'].lower()} evidence in {slug} before adding or replacing CI."
         plan["steps"] = [
@@ -54,9 +106,10 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         plan["references"] = [guide]
         return plan
 
-    workflow = {"certification": "certification", "unit_tests": "units", "unit_core_versions": "units", "changelog": "changelog"}.get(kind)
     if workflow:
-        pattern = {"certification": r"certificat", "units": r"unit", "changelog": r"changelog"}[workflow]
+        pattern = {"certification": r"certificat", "units": r"unit", "changelog": r"changelog",
+                   "docs-lint": r"doc.*lint|extra-doc|docsite", "sonarcloud": r"sonar",
+                   "gh-workflow-lint": r"workflow[-_]lint|actionlint|zizmor"}[workflow]
         filename = next((path for path in paths if re.search(pattern, path, re.I)), f".github/workflows/{workflow}.yml")
         plan["file"] = filename
         plan["summary"] = f"In {slug}, configure {filename} to call the shared {workflow}.yml workflow."
@@ -64,8 +117,8 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
             f"Review {filename} and preserve collection-specific jobs and triggers. Add or migrate the matching job to the shared caller below; do not paste the example over unrelated jobs.",
             "Put uses directly under the job, without runs-on or steps on that reusable-workflow job.",
         ]
-        if not ref:
-            plan["steps"].append("The latest collections-standards commit SHA could not be resolved when this snapshot was collected. Refresh the collection after GitHub access is restored, or resolve the latest main commit to its full 40-character SHA before creating the caller. No unverified pin or branch fallback is supplied.")
+        if not ref or workflow_status != "reusable":
+            plan["steps"].append("The latest collections-standards commit SHA or reusable target could not be resolved when this snapshot was collected. Refresh the collection after GitHub access is restored, or verify the target at the latest main commit's full 40-character SHA before creating the caller. No unverified pin or branch fallback is supplied.")
             plan["references"] = [guide]
             return plan
         plan["steps"].append(f"Pin the caller to @{ref}, the latest collections-standards main commit resolved when this snapshot was collected. Merge Dependabot update PRs to advance this pin when central updates are available.")
@@ -75,13 +128,26 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
             plan["steps"].append('Keep the workflow name "Units" for SonarCloud consumers. Confirm galaxy.yml installs dependencies and build_ignore does not exclude tests/unit.')
         if workflow == "changelog":
             plan["steps"].append("Ensure changelogs/config.yaml exists and the skip-changelog label is available. Keep labeled/unlabeled pull-request events so label changes re-evaluate the check.")
+        if workflow == "sonarcloud":
+            plan["steps"].append('Keep the units caller named "Units" and trigger SonarCloud on workflow_run completion of Units. Add sonar-project.properties on the default branch and forward SONAR_TOKEN from the repository or organization secret. Secret existence and SonarCloud execution cannot be verified by this public configuration check.')
         plan["steps"].append("Keep a github-actions Dependabot entry for shared-workflow and action updates. After migration, review branch protection for the new check names.")
         trigger = (f"on:\n  pull_request:\n    types: [opened, reopened, labeled, unlabeled, synchronize]\n    branches: [{json.dumps(branch)}, 'stable-*']\n" if workflow == "changelog" else
                    f"on:\n  push:\n    branches: [{json.dumps(branch)}, 'stable-*']\n  pull_request:\n" if workflow == "units" else
                    f'on:\n  pull_request:\n    branches: [{json.dumps(branch)}]\n  schedule:\n    - cron: "0 6 * * *"\n  workflow_dispatch:\n')
-        content = f"name: {'Units' if workflow == 'units' else workflow.title()}\n\n{trigger}\npermissions:\n  contents: read\n\njobs:\n  {workflow}:\n    uses: {STANDARDS_REPO}/.github/workflows/{workflow}.yml@{ref}\n"
+        if workflow == "docs-lint":
+            trigger = f'on:\n  push:\n    branches: [{json.dumps(branch)}, "stable-*"]\n  pull_request:\n  schedule:\n    - cron: "0 6 * * *"\n'
+        if workflow == "sonarcloud":
+            trigger = 'on:\n  workflow_run:\n    workflows: [Units]\n    types: [completed]\n'
+        if workflow == "gh-workflow-lint":
+            trigger = f'on:\n  push:\n    branches: [{json.dumps(branch)}]\n  pull_request:\n'
+        title = {"units": "Units", "sonarcloud": "SonarCloud", "docs-lint": "Docs lint", "gh-workflow-lint": "GitHub workflow lint"}.get(workflow, workflow.title())
+        permissions = "  contents: read\n" + ("  actions: read\n  pull-requests: read\n" if workflow == "sonarcloud" else "")
+        content = f"name: {title}\n\n{trigger}\npermissions:\n{permissions}\njobs:\n  {workflow}:\n    uses: {STANDARDS_REPO}/.github/workflows/{workflow}.yml@{ref}\n"
+        if workflow == "sonarcloud":
+            content += "    secrets:\n      SONAR_TOKEN: ${{ secrets.ANSIBLE_COLLECTIONS_ORG_SONAR_TOKEN_CICD_BOT }}\n"
         plan["example"] = {"language": "yaml", "content": content}
-        plan["references"] = [{"label": f"Central standards — {workflow} caller instructions", "url": f"{standards_url}/examples/{workflow}.yml"}]
+        target = f".github/workflows/{workflow}.yml" if workflow == "gh-workflow-lint" else f"examples/{workflow}.yml"
+        plan["references"] = [{"label": f"Central standards — {workflow} caller instructions", "url": f"{standards_url}/{target}"}]
     elif kind == "dependabot":
         plan["file"] = ".github/dependabot.yml (or the existing .github/dependabot.yaml)"
         plan["summary"] = f"Add a github-actions ecosystem entry to {slug}'s Dependabot configuration."
