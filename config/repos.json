@@ -73,12 +73,6 @@
   },
   "refresh_minutes": 30,
   "compliance": {
-    "required_core_versions": [
-      "2.18",
-      "2.20",
-      "2.21",
-      "2.22"
-    ],
     "powershell_repositories": [
       "ansible-collections/ansible.windows",
       "ansible-collections/microsoft.ad",

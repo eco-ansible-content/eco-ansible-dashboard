@@ -404,7 +404,7 @@ test("requirement descriptions work with descriptive and older snapshot identifi
   const app = await dashboard(snapshot());
   for (const id of ['certification', 'older-identifier']) {
     app.context.check = {id, title: 'Collection certification'};
-    assert.match(vm.runInContext('complianceRequirement(check)', app.context), /centralized certification/);
+    assert.match(vm.runInContext('complianceRequirement(check)', app.context), /collections-standards\/\.github\/workflows\/certification.yml/);
   }
   app.context.check = {id: 'unit_core_versions', title: 'Unit-test Ansible Core versions', basis: 'centralized_workflow'};
   const requirement = vm.runInContext('complianceRequirement(check)', app.context);

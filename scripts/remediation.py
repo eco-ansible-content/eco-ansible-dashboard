@@ -2,11 +2,33 @@
 import json
 import re
 
-DEFAULT_STANDARDS_REF = "main"
 STANDARDS_REPO = "eco-ansible-content/collections-standards"
 
 
-def build_remediation(repo, check, providers, missing_versions, policy, commit):
+def latest_standards_sha(api):
+    """Resolve main once per collector run; never substitute a stale pin or branch."""
+    cache = getattr(api, "compatibility_cache", None)
+    if cache is None:
+        cache = api.compatibility_cache = {}
+    key = (STANDARDS_REPO, "remediation_sha")
+    if key not in cache:
+        cache[key] = None
+        try:
+            public_key = (STANDARDS_REPO, "public")
+            if public_key not in cache:
+                repo = api.data(f"/repos/{STANDARDS_REPO}")
+                cache[public_key] = isinstance(repo, dict) and repo.get("private") is False and repo.get("visibility", "public") == "public"
+            if cache[public_key]:
+                commit = api.data(f"/repos/{STANDARDS_REPO}/commits/main")
+                sha = commit.get("sha", "") if isinstance(commit, dict) else ""
+                if isinstance(sha, str) and re.fullmatch(r"[a-fA-F0-9]{40}", sha):
+                    cache[key] = sha
+        except (RuntimeError, ValueError):
+            pass
+    return cache[key]
+
+
+def build_remediation(repo, check, providers, policy, commit, standards_sha=None):
     if check["status"] not in {"fail", "unknown"}:
         return None
     slug, branch = repo["full_name"], repo.get("default_branch") or "main"
@@ -14,9 +36,9 @@ def build_remediation(repo, check, providers, missing_versions, policy, commit):
     paths = [source["label"] for provider in providers for source in provider.get("sources", [])
              if source.get("label", "").startswith(".github/workflows/")]
     roots = [source["label"] for provider in providers if provider["id"] == "azure_pipelines" for source in provider.get("sources", [])]
-    ref = DEFAULT_STANDARDS_REF
-    standards_url = f"https://github.com/{STANDARDS_REPO}/blob/{ref}"
-    guide = {"label": "Central CI standards — collection developer guide", "url": f"{standards_url}/ci-standards-collection-developer.md"}
+    ref = standards_sha if isinstance(standards_sha, str) and re.fullmatch(r"[a-fA-F0-9]{40}", standards_sha) else None
+    standards_url = f"https://github.com/{STANDARDS_REPO}/blob/{ref}" if ref else f"https://github.com/{STANDARDS_REPO}"
+    guide = {"label": "Central CI standards — collection developer guide", "url": f"{standards_url}/ci-standards-collection-developer.md" if ref else standards_url}
     plan = {"summary": "", "steps": [], "references": [], "verification": [
         f"Open a pull request in {slug} and confirm the affected workflow runs on the intended runner and test targets.",
         f"After merging into {branch}, check this requirement again when the dashboard shows a snapshot collected after the merge.",
@@ -40,16 +62,20 @@ def build_remediation(repo, check, providers, missing_versions, policy, commit):
         plan["summary"] = f"In {slug}, configure {filename} to call the shared {workflow}.yml workflow."
         plan["steps"] = [
             f"Review {filename} and preserve collection-specific jobs and triggers. Add or migrate the matching job to the shared caller below; do not paste the example over unrelated jobs.",
-            f"Use @{ref} so each run follows the centrally maintained workflow automatically. Put uses directly under the job, without runs-on or steps on that reusable-workflow job.",
+            "Put uses directly under the job, without runs-on or steps on that reusable-workflow job.",
         ]
+        if not ref:
+            plan["steps"].append("The latest collections-standards commit SHA could not be resolved when this snapshot was collected. Refresh the collection after GitHub access is restored, or resolve the latest main commit to its full 40-character SHA before creating the caller. No unverified pin or branch fallback is supplied.")
+            plan["references"] = [guide]
+            return plan
+        plan["steps"].append(f"Pin the caller to @{ref}, the latest collections-standards main commit resolved when this snapshot was collected. Merge Dependabot update PRs to advance this pin when central updates are available.")
         if kind == "unit_core_versions":
-            versions = ", ".join("stable-" + value for value in missing_versions)
-            plan["steps"].append(f"The collection-managed unit matrix is missing {versions}. The shared units caller delegates this version policy centrally. If retaining local tests instead, add these versions to the unit-test matrix, paired with supported Python versions; sanity/integration matrices do not satisfy this check.")
+            plan["steps"].append("The shared units caller delegates Core-version coverage to collections-standards. Adding versions to a collection-managed matrix does not satisfy this requirement.")
         if workflow == "units":
             plan["steps"].append('Keep the workflow name "Units" for SonarCloud consumers. Confirm galaxy.yml installs dependencies and build_ignore does not exclude tests/unit.')
         if workflow == "changelog":
             plan["steps"].append("Ensure changelogs/config.yaml exists and the skip-changelog label is available. Keep labeled/unlabeled pull-request events so label changes re-evaluate the check.")
-        plan["steps"].append("Keep a github-actions Dependabot entry for dependency updates. After migration, review branch protection for the new check names. Shared callers following @main receive central workflow changes automatically.")
+        plan["steps"].append("Keep a github-actions Dependabot entry for shared-workflow and action updates. After migration, review branch protection for the new check names.")
         trigger = (f"on:\n  pull_request:\n    types: [opened, reopened, labeled, unlabeled, synchronize]\n    branches: [{json.dumps(branch)}, 'stable-*']\n" if workflow == "changelog" else
                    f"on:\n  push:\n    branches: [{json.dumps(branch)}, 'stable-*']\n  pull_request:\n" if workflow == "units" else
                    f'on:\n  pull_request:\n    branches: [{json.dumps(branch)}]\n  schedule:\n    - cron: "0 6 * * *"\n  workflow_dispatch:\n')
@@ -61,10 +87,10 @@ def build_remediation(repo, check, providers, missing_versions, policy, commit):
         plan["summary"] = f"Add a github-actions ecosystem entry to {slug}'s Dependabot configuration."
         plan["steps"] = [
             "Open .github/dependabot.yml or .github/dependabot.yaml. If one exists, append the entry under updates and preserve other ecosystems; do not create a competing second configuration file.",
-            'Set package-ecosystem to "github-actions", directory to "/", and a schedule such as weekly. Shared workflows following @main already receive central changes automatically; Dependabot handles the other versioned action/workflow references.',
+            'Set package-ecosystem to "github-actions", directory to "/", and a schedule such as weekly. Review and merge update PRs to keep SHA-pinned shared workflows and actions current.',
         ]
         plan["example"] = {"language": "yaml", "content": 'version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /\n    schedule:\n      interval: weekly\n'}
-        plan["references"] = [{"label": "Central standards — Dependabot configuration", "url": f"{standards_url}/.github/dependabot.yml"}, guide]
+        plan["references"] = [{"label": "Central standards — Dependabot configuration", "url": f"{standards_url}/.github/dependabot.yml" if ref else standards_url}, guide]
         plan["verification"][0] = "After merging, check GitHub's Dependency graph → Dependabot for configuration errors and confirm github-actions updates are enabled."
     elif kind == "integration_tests":
         powershell = slug.lower() in {value.lower() for value in policy.get("powershell_repositories", [])}

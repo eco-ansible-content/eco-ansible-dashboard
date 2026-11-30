@@ -129,11 +129,11 @@ function closeComplianceReport() { byId("compliance-dialog").close(); }
 function complianceRequirement(check, report) {
   if (check.basis === "centralized_workflow" && check.title === "Unit-test Ansible Core versions") return "Core-version coverage is maintained by the shared units workflow.";
   const requirements = {
-    "Collection certification": "Use centralized certification or the partner certification checker.",
-    "Unit tests": "Configure centralized or collection-managed unit testing.",
+    "Collection certification": "Call collections-standards/.github/workflows/certification.yml.",
+    "Unit tests": "Call collections-standards/.github/workflows/units.yml.",
     "Integration tests": "Configure integration testing; no specific Core version set is required.",
-    "Unit-test Ansible Core versions": `Collection-managed unit tests must cover Core ${(report?.required_core_versions || []).map(value => `stable-${value}`).join(", ")}.`,
-    "Changelog fragment check": "Configure a centralized or collection-managed changelog-fragment check.",
+    "Unit-test Ansible Core versions": "Delegate Core-version coverage to collections-standards/.github/workflows/units.yml. Local version matrices do not satisfy this requirement.",
+    "Changelog fragment check": "Call collections-standards/.github/workflows/changelog.yml.",
     "Dependabot for GitHub Actions": "Configure Dependabot updates for github-actions.",
   };
   return requirements[check.title] || "";
@@ -330,7 +330,7 @@ function render() {
   for (const id of ["triage-control", "label-control"]) byId(id).hidden = !isIssues;
   document.querySelectorAll("[data-view]").forEach(button => { const selected = button.dataset.view === view.mode; button.classList.toggle("active", selected); button.setAttribute("aria-pressed", String(selected)); });
   byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "New issues" : "Repository overview";
-  byId("view-description").textContent = isCompliance ? "Collection-managed unit tests must cover Core " + (view.snapshot?.repositories.find(repo => repo.compliance)?.compliance.required_core_versions || ["2.18", "2.20", "2.21", "2.22"]).join(", ") + ". Centralized unit workflows manage their own version coverage. PowerShell collections are exempt from unit-test requirements." : isIssues ? "Open issues created in the past seven days. Triage reasons are shown beside each issue." : "Ansible Core support and CI coverage reflect the current default branch.";
+  byId("view-description").textContent = isCompliance ? "Certification, units, and changelog checks must call the matching collections-standards workflows. Core-version coverage is managed centrally. PowerShell collections are exempt from unit-test requirements." : isIssues ? "Open issues created in the past seven days. Triage reasons are shown beside each issue." : "Ansible Core support and CI coverage reflect the current default branch.";
   byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : "Health, compatibility, and new issues across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;

@@ -9,14 +9,13 @@ import yaml
 
 if __package__:
     from .azure_ci import AzureTrace
-    from .remediation import build_remediation
+    from .remediation import build_remediation, latest_standards_sha
     from .compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 else:
     from azure_ci import AzureTrace
-    from remediation import build_remediation
+    from remediation import build_remediation, latest_standards_sha
     from compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
 
-DEFAULT_CORE = ["2.18", "2.20", "2.21", "2.22"]
 STANDARD_TITLES = {
     "certification": "Collection certification", "unit_tests": "Unit tests", "integration_tests": "Integration tests",
     "unit_core_versions": "Unit-test Ansible Core versions", "changelog": "Changelog fragment check",
@@ -30,16 +29,13 @@ CENTRAL_WORKFLOWS = {
     "certification.yml": ("certification",), "units.yml": ("unit_tests", "unit_core_versions"), "changelog.yml": ("changelog",),
     "docs-lint.yml": (), "sonarcloud.yml": (),
 }
+CENTRAL_REQUIRED = {"certification": "certification.yml", "unit_tests": "units.yml",
+                    "unit_core_versions": "units.yml", "changelog": "changelog.yml"}
 
 
 def validate_policy(policy):
     if not isinstance(policy, dict):
         raise ValueError("compliance must be an object")
-    required = policy.get("required_core_versions", DEFAULT_CORE)
-    if not isinstance(required, list) or not required or any(
-        not isinstance(value, str) or not re.fullmatch(r"2\.\d+", value) for value in required
-    ) or len(set(required)) != len(required):
-        raise ValueError("compliance.required_core_versions must contain unique Core major.minor strings")
     exemptions = policy.get("powershell_repositories", [])
     if not isinstance(exemptions, list) or any(
         not isinstance(value, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", value) for value in exemptions
@@ -118,7 +114,6 @@ def command_test(text, kind):
 
 def collect_compliance(api, repo, workflows, head_sha, policy=None):
     policy = policy or {}
-    required = list(policy.get("required_core_versions", DEFAULT_CORE))
     slug, ref = repo["full_name"], head_sha or repo.get("default_branch") or "HEAD"
     powershell = slug.lower() in {value.lower() for value in policy.get("powershell_repositories", [])}
     evidence = {key: [] for key in STANDARD_TITLES}
@@ -413,37 +408,39 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         record("dependabot", slug, dependabot_path, ref, "Dependabot github-actions entry")
 
     remediation = {
-        "certification": "Call collections-standards/.github/workflows/certification.yml or the partner certification checker.",
-        "unit_tests": "Call collections-standards/.github/workflows/units.yml or configure an accepted unit-test action, workflow, or command.",
+        "certification": "Call collections-standards/.github/workflows/certification.yml.",
+        "unit_tests": "Call collections-standards/.github/workflows/units.yml.",
         "integration_tests": "Add an integration-test job using an accepted action, reusable workflow, make integration, or ansible-test integration.",
-        "unit_core_versions": "Declare the required Core versions in the unit-test configuration.",
-        "changelog": "Call collections-standards/.github/workflows/changelog.yml or configure an accepted changelog validation workflow, action, or command.",
+        "unit_core_versions": "Delegate Core-version coverage to collections-standards/.github/workflows/units.yml.",
+        "changelog": "Call collections-standards/.github/workflows/changelog.yml.",
         "dependabot": "Add a github-actions update entry to .github/dependabot.yml.",
     }
     checks = []
     covered = tested | inferred
-    missing = [value for value in required if value not in covered]
     for standard, title in STANDARD_TITLES.items():
         errors = dependabot_errors if standard == "dependabot" else workflow_errors + (test_uncertainty if standard in {"unit_tests", "integration_tests", "unit_core_versions"} else [])
         status = "pass" if evidence[standard] else "unknown" if errors else "fail"
         observed = "; ".join(dict.fromkeys(item["label"] for item in evidence[standard])) or "No accepted configuration found."
         confidence = "explicit"
+        if standard in CENTRAL_REQUIRED:
+            # Local commands, action wrappers, and matrices remain evidence,
+            # but only the verified central counterpart grants a pass.
+            errors = workflow_errors
+            status = "pass" if standard in centrally_managed else "unknown" if errors else "fail"
+            if standard not in centrally_managed:
+                observed = f"Required shared workflow {CENTRAL_REQUIRED[standard]} not verified." if errors else f"Missing required shared workflow: {CENTRAL_REQUIRED[standard]}."
+                if evidence[standard]:
+                    observed += " Collection-managed configuration was detected; it does not satisfy the centralized workflow requirement."
         if standard == "unit_core_versions":
-            confidence = "inferred" if inferred else "explicit"
-            display_version = lambda value: "stable-" + value if value[0].isdigit() else value
-            observed = "Unit-test versions: " + (", ".join(display_version(value) for value in sorted(covered, key=lambda value: (not value[0].isdigit(), value))) or "none verified") + "."
-            status = "pass" if not missing else "unknown" if dynamic or errors else "fail"
-            if missing:
-                observed += " " + ("Not verified: " if status == "unknown" else "Missing: ") + ", ".join(display_version(value) for value in missing) + "."
+            if standard in centrally_managed:
+                confidence = "delegated"
+                observed = "Core-version coverage is managed by the shared units workflow."
+            if covered:
+                observed += " Detected unit-test versions (informational): " + ", ".join("stable-" + value if value[0].isdigit() else value for value in sorted(covered)) + "."
             if dynamic:
                 observed += " Some coverage is generated at run time."
             if inferred:
                 observed += " Includes versions inferred from extra_matrix_entries."
-            if standard in centrally_managed:
-                status, confidence = "pass", "delegated"
-                observed = "Core-version coverage is managed by the shared units workflow."
-                if covered:
-                    observed += " Detected versions: " + ", ".join(display_version(value) for value in sorted(covered)) + "."
         if status == "unknown" and errors:
             observed += " " + "; ".join(dict.fromkeys(errors)) + "."
         if powershell and standard in {"unit_tests", "unit_core_versions"}:
@@ -454,14 +451,15 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                        "confidence": confidence, "basis": "centralized_workflow" if standard in centrally_managed else "configuration",
                        "sources": evidence[standard], "notes": check_notes[standard]})
     statuses = {check["status"] for check in checks}
+    standards_sha = latest_standards_sha(api) if statuses & {"fail", "unknown"} else None
     for check in checks:
-        plan = build_remediation(repo, check, providers, missing, policy, head_sha)
+        plan = build_remediation(repo, check, providers, policy, head_sha, standards_sha)
         if plan:
             check["remediation"] = plan["summary"]
             check["remediation_plan"] = plan
     state = "non_compliant" if "fail" in statuses else "unknown" if "unknown" in statuses else "compliant"
     return {"state": state, "profile": "powershell" if powershell else "standard",
-            "required_core_versions": required, "checks": checks, "basis": "default_branch_configuration",
-            "commit_sha": head_sha, "missing_versions": missing if not powershell and "unit_core_versions" not in centrally_managed else [],
+            "required_core_versions": [], "checks": checks, "basis": "default_branch_configuration",
+            "commit_sha": head_sha, "missing_versions": [], "remediation_standards_sha": standards_sha,
             "providers": providers, "discovery_complete": tree_complete, "integration_modes": sorted(integration_modes),
             "standards_workflows": standards_workflows}
