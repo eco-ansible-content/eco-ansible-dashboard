@@ -71,6 +71,58 @@ def latest_standards_sha(api):
     return cache[key]
 
 
+def azure_remediation(check, roots, commit):
+    """Describe the Azure implementation, never a GitHub workflow caller."""
+    files = []
+    for source in check.get("sources", []):
+        path = source.get("url", "").split(f"/blob/{commit}/", 1)
+        if len(path) == 2 and path[1] not in files:
+            files.append(path[1])
+    kind = check["id"]
+    plan = {"summary": f"Update the Azure pipeline's {check['title'].lower()} configuration.",
+            "file": ", ".join(files or roots) or "Azure pipeline definition and its referenced templates/scripts",
+            "steps": [], "references": [], "verification": [
+                "Validate the Azure YAML and run the affected pull-request pipeline; inspect the executed jobs, Core versions and test targets.",
+                "After merging, check this requirement again when the dashboard shows a snapshot collected after the merge."]}
+    if check["status"] == "unknown":
+        plan["summary"] = "Resolve the Azure evidence gap before changing CI."
+        plan["steps"] = [check["observed"], "Inspect the referenced pipeline, templates and scripts at the scanned commit. Resolve external templates, dynamic version bindings or access problems before deciding that a job or version is absent. Do not replace this Azure pipeline with a GitHub reusable workflow to address a discovery gap."]
+        return plan
+    plan["steps"] = [
+        f"Inspect {plan['file']} and follow the pipeline's existing invocation chain. Preserve runners, credentials, dependencies, Windows/Linux targets and unrelated jobs.",
+    ]
+    if kind in {"certification", "unit_core_versions"}:
+        required = ", ".join(check.get("required_versions", [])) or "not configured"
+        detected = ", ".join(check.get("detected_versions", [])) or "none verified"
+        missing = ", ".join(check.get("missing_versions", [])) or "none"
+        plan["steps"].append(f"Core series — required: {required}; detected: {detected}; missing: {missing}. Add the missing series to the reachable {'unit-test' if kind == 'unit_core_versions' else 'sanity/certification'} jobs, preserving existing coverage. A milestone run does not replace devel or a stable series.")
+        plan["steps"].append("Bind each matrix value to the Core installation and the test invocation, using the collection's existing setup. Pair each Core series with a supported controller Python. Listing versions in an unused variable, job name or unrelated integration job does not establish coverage.")
+    if kind == "certification":
+        components = check.get("missing_components", [])
+        if components:
+            plan["steps"].append("Add these missing certification components to the existing Azure CI: " + ", ".join(components) + ".")
+        instructions = {
+            "collection build": "Build the collection with ansible-galaxy collection build, retaining the resulting artifact for import validation.",
+            "collection import validation": "Validate the built collection artifact with the galaxy-importer CLI or python -m galaxy_importer. Install and configure its dependencies in the existing environment and use the artifact produced by the build job.",
+            "Ansible lint": "Run ansible-lint with the collection's maintained configuration; preserve justified file exclusions.",
+            "ansible-test sanity": "Run ansible-test sanity for each required Core series, reusing existing compatible runners and version-specific sanity settings.",
+        }
+        plan["steps"].extend(instructions[component] for component in components if component in instructions)
+    elif kind in {"unit_tests", "unit_core_versions"}:
+        plan["steps"].append("Invoke ansible-test units (or the existing make units entry point) in the Azure test job after installing the collection and its dependencies. Keep the current test location and coverage publication.")
+    elif kind == "changelog":
+        plan["steps"].append("Add a reachable changelog validation command, such as antsibull-changelog lint or the established make changelog-check/changelog-lint target, to the pull-request pipeline. Preserve changelogs/config.yaml and ensure the check validates the intended PR changes; generating a release changelog alone is insufficient.")
+    elif kind == "docs_lint":
+        plan["steps"].append("Install ansible-core and antsibull-docs in the existing CI environment, install the collection and its dependencies, then run antsibull-docs lint-collection-docs . --plugin-docs --skip-rstcheck from the collection root. Fix any documentation errors exposed by the run.")
+        plan["example"] = {"language": "yaml", "content": "# Add to the existing Azure job after its environment/dependency setup.\nsteps:\n  - bash: antsibull-docs lint-collection-docs . --plugin-docs --skip-rstcheck\n    displayName: Lint collection documentation\n"}
+    elif kind == "sonarcloud":
+        plan["steps"].append("Configure SonarCloudPrepare, SonarCloudAnalyze and SonarCloudPublish tasks together in the existing Azure job using task versions available in your organization. Set the correct SonarCloud service connection, organization/project and coverage paths; produce coverage before analysis and keep credentials in secured pipeline settings. Task presence does not prove secret access or a passing quality gate.")
+    elif kind == "integration_tests":
+        plan["steps"].append("Restore a reachable ansible-test integration, windows-integration, network-integration or established make integration invocation in the existing pipeline, with the collection's actual targets and runner setup. No specific Core-version matrix is required for this check.")
+    plan["steps"].append("Validate the Azure implementation directly; do not add jobs.<job>.uses pointing to collections-standards in Azure YAML. That syntax belongs to GitHub Actions.")
+    return plan
+
+
 def build_remediation(repo, check, providers, policy, commit, standards_sha=None, workflow_status="reusable"):
     if check["status"] not in {"fail", "unknown"}:
         return None
@@ -86,6 +138,26 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         f"Open a pull request in {slug} and confirm the affected workflow runs on the intended runner and test targets.",
         f"After merging into {branch}, check this requirement again when the dashboard shows a snapshot collected after the merge.",
     ]}
+    if check.get("evaluation_provider") == "azure_pipelines":
+        return azure_remediation(check, roots, commit)
+    if check.get("evaluation_provider") == "mixed":
+        if check["status"] == "unknown":
+            plan["summary"] = "Resolve the mixed-CI evidence gap before choosing an implementation."
+            plan["steps"] = [check["observed"], "Inspect the GitHub and Azure source paths. Establish which provider implements this check and resolve inaccessible or dynamic definitions before adding replacement CI."]
+            return plan
+        github = build_remediation(repo, {**check, "evaluation_provider": "github_actions"}, [p for p in providers if p["id"] == "github_actions"], policy, commit, standards_sha, workflow_status)
+        azure = azure_remediation(check, roots, commit)
+        plan["summary"] = "Implement this missing check in GitHub Actions or Azure Pipelines."
+        plan["file"] = f"GitHub: {github.get('file', '.github/workflows')} | Azure: {azure['file']}"
+        plan["steps"] = [
+            "This repository uses both CI providers, but neither has a verified implementation of this check. Choose its intended owner; adding the check in one provider is sufficient. Optionally record that choice in the dashboard's compliance.check_providers configuration.",
+            *["GitHub Actions option: " + step for step in github["steps"]],
+            *["Azure Pipelines option: " + step for step in azure["steps"]],
+        ]
+        plan["references"] = github["references"]
+        if github.get("example"):
+            plan["example"] = {**github["example"], "content": "# GitHub Actions option only; do not paste into Azure YAML.\n" + github["example"]["content"]}
+        return plan
     workflow = {"certification": "certification", "unit_tests": "units", "unit_core_versions": "units", "changelog": "changelog",
                 "docs_lint": "docs-lint", "sonarcloud": "sonarcloud"}.get(kind)
     if workflow and workflow_status == "not_reusable":

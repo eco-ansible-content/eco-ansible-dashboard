@@ -127,6 +127,8 @@ function renderCompliance(all, query, domain) {
 let complianceReturnTarget = null, complianceReportContext = null;
 function closeComplianceReport() { byId("compliance-dialog").close(); }
 function complianceRequirement(check, report) {
+  if (check.status === "not_applicable") return "This requirement does not apply to this collection or CI configuration.";
+  if (check.requirement) return check.requirement;
   if (check.basis === "centralized_workflow" && check.title === "Unit-test Ansible Core versions") return "Core-version coverage is maintained by the shared units workflow.";
   const requirements = {
     "Collection certification": "Call collections-standards/.github/workflows/certification.yml.",

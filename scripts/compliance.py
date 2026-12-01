@@ -12,11 +12,13 @@ if __package__:
     from .core_support import DEFAULT_MINIMUM_CORE, core_support_result
     from .remediation import build_remediation, latest_standards_sha, reusable_workflow, standards_workflow_status
     from .compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
+    from .provider_policy import AZURE_KINDS, VERSION_KEYS, azure_result, select_provider
 else:
     from azure_ci import AzureTrace
     from core_support import DEFAULT_MINIMUM_CORE, core_support_result
     from remediation import build_remediation, latest_standards_sha, reusable_workflow, standards_workflow_status
     from compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
+    from provider_policy import AZURE_KINDS, VERSION_KEYS, azure_result, select_provider
 
 STANDARD_TITLES = {
     "certification": "Collection certification", "unit_tests": "Unit tests", "integration_tests": "Integration tests",
@@ -49,6 +51,24 @@ def validate_policy(policy):
         not isinstance(value, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", value) for value in exemptions
     ):
         raise ValueError("compliance.powershell_repositories must contain owner/repository strings")
+    azure = policy.get("azure_pipelines", {})
+    if not isinstance(azure, dict):
+        raise ValueError("compliance.azure_pipelines must be an object")
+    for key in VERSION_KEYS:
+        values = azure.get(key, [])
+        if not isinstance(values, list) or any(not isinstance(v, str) or not re.fullmatch(r"(?:stable-)?2\.\d+|devel", v) for v in values):
+            raise ValueError(f"compliance.azure_pipelines.{key} must contain stable Core series or devel")
+    for name in ("check_providers", "azure_pipeline_paths"):
+        mapping = policy.get(name, {})
+        if not isinstance(mapping, dict) or any(not re.fullmatch(r"[\w.-]+/[\w.-]+", str(slug)) for slug in mapping):
+            raise ValueError(f"compliance.{name} must map owner/repository strings")
+        for value in mapping.values():
+            if name == "check_providers":
+                valid = isinstance(value, dict) and all(key in AZURE_KINDS and provider in {"github_actions", "azure_pipelines"} for key, provider in value.items())
+            else:
+                valid = isinstance(value, list) and all(isinstance(path, str) and not path.startswith("/") and ".." not in PurePosixPath(path).parts and re.fullmatch(r"[\w./-]+\.ya?ml", path) for path in value)
+            if not valid:
+                raise ValueError(f"Invalid compliance.{name} entry")
 
 
 def enabled(node):
@@ -377,8 +397,11 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
     # unreferenced templates never count as configured CI jobs.
     azure_paths = {path for path in paths if re.fullmatch(r"(?:.*/)?azure-pipelines(?:[._-][\w.-]+)?\.ya?ml", path)
                    and "templates" not in PurePosixPath(path).parts}
+    declared_azure_paths = policy.get("azure_pipeline_paths", {}).get(slug, [])
+    azure_paths.update(declared_azure_paths)
     if not tree_complete:
         azure_paths.update((".azure-pipelines/azure-pipelines.yml", ".azure-pipelines/azure-pipelines.yaml", "azure-pipelines.yml", "azure-pipelines.yaml"))
+    github_test_uncertainty = list(test_uncertainty)
     azure_errors = []
     trace = AzureTrace(lambda path: read(slug, path, ref, azure_errors))
     roots = []
@@ -386,17 +409,18 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         if read(slug, path, ref, azure_errors) is not None:
             roots.append(path)
             trace.pipeline(path)
-    if roots:
+        elif path in declared_azure_paths:
+            azure_errors.append(f"Configured Azure pipeline root unavailable: {path}")
+    if roots or declared_azure_paths:
         providers.append({"id": "azure_pipelines", "name": "Azure Pipelines", "notes": trace.notes + azure_errors,
-                          "sources": [{"url": source_url(slug, ref, path), "label": path} for path in roots]})
+                          "sources": [{"url": source_url(slug, ref, path), "label": path} for path in sorted(set(roots) | set(declared_azure_paths))]})
     test_uncertainty.extend(trace.notes + azure_errors)
     for hit in trace.hits:
-        standard = {"units": "unit_tests", "integration": "integration_tests", "changelog": "changelog"}[hit["kind"]]
-        record(standard, slug, hit["path"], ref, f"Azure invocation resolved: {hit['command']}", "azure_pipelines", hit["chain"])
-        if standard == "unit_tests":
-            tested.update(hit["versions"])
-            record("unit_core_versions", slug, hit["path"], ref, "Azure unit-test Core configuration", "azure_pipelines", hit["chain"])
-        elif standard == "integration_tests":
+        for standard, kinds in AZURE_KINDS.items():
+            if hit["kind"] in kinds:
+                record(standard, slug, hit["path"], ref, f"Azure invocation resolved: {hit['command']}", "azure_pipelines", hit["chain"])
+        standard = {"units": "unit_tests", "integration": "integration_tests"}.get(hit["kind"])
+        if standard == "integration_tests":
             integration_modes.add(hit["mode"])
     if evidence["integration_tests"]:
         check_notes["integration_tests"].append("Integration configuration detected; execution and target selection remain unverified.")
@@ -444,6 +468,7 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
     standards_sha = latest_standards_sha(api)
     availability = {filename: standards_workflow_status(api, standards_sha, filename) for filename in CENTRAL_WORKFLOWS}
     for standard, title in STANDARD_TITLES.items():
+        provider = select_provider(standard, slug, policy, evidence[standard], centrally_managed, bool(roots or declared_azure_paths), bool(github_paths)) if standard in AZURE_KINDS else None
         errors = dependabot_errors if standard == "dependabot" else workflow_errors + (test_uncertainty if standard in {"unit_tests", "integration_tests", "unit_core_versions"} else [])
         status = "pass" if evidence[standard] else "unknown" if errors else "fail"
         observed = "; ".join(dict.fromkeys(item["label"] for item in evidence[standard])) or "No accepted configuration found."
@@ -459,6 +484,8 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                         f"All {len(standards_workflows)} inspected central workflow calls use full commit-SHA pins.")
             errors = []
             evidence[standard] = [{"url": item["caller_url"], "label": f"{item['workflow']}@{item['ref']}", "provider": "github_actions"} for item in standards_workflows]
+            if roots and not standards_workflows and not workflow_errors:
+                status, observed = "not_applicable", "No collection-facing central GitHub workflow callers are configured; shared-workflow pins do not apply to Azure jobs."
         if standard in CENTRAL_REQUIRED:
             # Local commands, action wrappers, and matrices remain evidence,
             # but only the verified central counterpart grants a pass.
@@ -485,14 +512,37 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         if status == "unknown" and errors:
             observed += " " + "; ".join(dict.fromkeys(errors)) + "."
         if standard == "sonarcloud":
-            check_notes[standard].append("Workflow adoption is checked; secret existence, coverage artifacts, and the SonarCloud quality gate are not verified.")
+            check_notes[standard].append("Scanner configuration is checked; secret existence, coverage artifacts, and the SonarCloud quality gate are not verified.")
+        extra = {"evaluation_provider": provider} if provider else {}
+        if provider in {"azure_pipelines", "mixed"}:
+            github_status, github_observed = status, observed
+            extra, relevant = azure_result(standard, trace.hits, trace.notes + azure_errors + ([] if tree_complete else ["Repository CI discovery incomplete"]), policy, runtime.get("requires_ansible"))
+            status, observed = extra.pop("status"), extra.pop("observed")
+            confidence = "explicit"
+            evidence[standard] = [item for item in evidence[standard] if item.get("provider") == "azure_pipelines"]
+            if not evidence[standard]:
+                evidence[standard] = [{**source, "provider": "azure_pipelines"} for source in next((p["sources"] for p in providers if p["id"] == "azure_pipelines"), [])]
+            if provider == "mixed":
+                status = "fail" if status == github_status == "fail" else "unknown"
+                observed = "No verified owner for this check in mixed CI. GitHub Actions: " + github_observed + " " + observed
+                github_requirement = f"call collections-standards/.github/workflows/{CENTRAL_REQUIRED[standard]}" if standard in CENTRAL_REQUIRED else "configure integration testing"
+                extra.update(evaluation_provider="mixed", basis="mixed_configuration",
+                             requirement=f"GitHub Actions: {github_requirement}; or {extra['requirement']}")
+        elif standard in CENTRAL_REQUIRED:
+            observed = "GitHub Actions: " + observed
+        elif standard == "integration_tests" and provider == "github_actions":
+            evidence[standard] = [item for item in evidence[standard] if item.get("provider") == "github_actions"]
+            status = "pass" if evidence[standard] else "unknown" if workflow_errors or github_test_uncertainty else "fail"
+            observed = "GitHub Actions: " + ("; ".join(dict.fromkeys(item["label"] for item in evidence[standard])) or "No accepted integration invocation found.")
+        if standard == "dependabot" and not github_paths and tree_complete:
+            status, observed = "not_applicable", "No GitHub Actions workflow files found; github-actions dependency updates do not apply."
         if powershell and standard in POWERSHELL_EXEMPT:
             status, observed = "not_applicable", "Exempt: configured as a PowerShell module collection."
             check_notes[standard] = []
         checks.append({"id": standard, "title": title, "status": status, "observed": observed,
                        "remediation": remediation[standard] if status in {"fail", "unknown"} else "",
                        "confidence": confidence, "basis": "centralized_workflow" if standard in centrally_managed else "configuration",
-                       "sources": evidence[standard], "notes": check_notes[standard]})
+                       "sources": evidence[standard], "notes": check_notes[standard], **extra})
     statuses = {check["status"] for check in checks}
     for check in checks:
         filename = CENTRAL_REQUIRED.get(check["id"])
@@ -502,7 +552,7 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
             check["remediation_plan"] = plan
     state = "non_compliant" if "fail" in statuses else "unknown" if "unknown" in statuses else "compliant"
     return {"state": state, "profile": "powershell" if powershell else "standard",
-            "required_core_versions": [], "minimum_core_version": minimum_core, "checks": checks, "basis": "default_branch_configuration",
-            "commit_sha": head_sha, "missing_versions": [], "remediation_standards_sha": standards_sha,
+            "required_core_versions": next((check.get("required_versions", []) for check in checks if check["id"] == "unit_core_versions" and check["status"] != "not_applicable"), []), "minimum_core_version": minimum_core, "checks": checks, "basis": "default_branch_configuration",
+            "commit_sha": head_sha, "missing_versions": next((check.get("missing_versions", []) for check in checks if check["id"] == "unit_core_versions" and check["status"] != "not_applicable"), []), "remediation_standards_sha": standards_sha,
             "providers": providers, "discovery_complete": tree_complete, "integration_modes": sorted(integration_modes),
             "standards_workflows": standards_workflows}

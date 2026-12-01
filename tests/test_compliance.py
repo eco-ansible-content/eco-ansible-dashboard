@@ -212,9 +212,9 @@ class ComplianceTests(unittest.TestCase):
         self.assertEqual(checks["unit_tests"]["status"], "not_applicable")
         self.assertEqual({item["id"] for item in report["providers"]}, {"github_actions", "azure_pipelines"})
         self.assertTrue(any("Windows module coverage" in note for note in checks["integration_tests"]["notes"]))
-        self.assertEqual(checks["changelog"]["status"], "fail")
+        self.assertEqual(checks["changelog"]["status"], "unknown")
         self.assertEqual(checks["dependabot"]["status"], "fail")
-        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["certification", "changelog", "docs_lint", "dependabot", "minimum_core_version"])
+        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["certification", "dependabot", "minimum_core_version"])
 
     def test_azure_provider_is_not_inferred_from_domain_or_exemptions(self):
         tree = {"tree": [{"path": "ci/azure-pipelines-tests.yaml", "type": "blob"}]}
@@ -436,11 +436,13 @@ jobs:
                 self.assertIn('@' + 'a' * 40, check['remediation_plan']['example']['content'])
         self.assertEqual(sum(call.args[0].endswith('/commits/main') for call in api.data.call_args_list), 1)
 
-    def test_azure_unit_and_changelog_commands_do_not_satisfy_central_requirements(self):
+    def test_azure_unit_and_changelog_commands_use_azure_policy(self):
         text = 'steps: [{script: ansible-test units}, {script: antsibull-changelog lint}, {script: ansible-test integration}]'
         checks, _, _ = evaluate(files={f'/repos/{SLUG}/contents/azure-pipelines.yml': text})
-        for kind in ('unit_tests', 'unit_core_versions', 'changelog'):
-            self.assertEqual(checks[kind]['status'], 'fail')
+        for kind in ('unit_tests', 'changelog'):
+            self.assertEqual(checks[kind]['status'], 'pass')
+            self.assertEqual(checks[kind]['evaluation_provider'], 'azure_pipelines')
+        self.assertEqual(checks['unit_core_versions']['status'], 'unknown')
         self.assertEqual(checks['integration_tests']['status'], 'pass')
 
     def test_collection_facing_central_workflows_have_required_checks(self):

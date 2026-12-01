@@ -412,6 +412,26 @@ test("requirement descriptions work with descriptive and older snapshot identifi
   assert.doesNotMatch(requirement, /must cover/);
 });
 
+test("Azure requirements and copied fixes retain their provider-specific versions and commands", async () => {
+  const app = await dashboard(snapshot());
+  app.context.check = {
+    title: "Unit-test Ansible Core versions", status: "fail", evaluation_provider: "azure_pipelines",
+    requirement: "Azure: run unit tests for every required Core series.",
+    observed: "Azure Pipelines. Required: stable-2.18, stable-2.20. Detected: stable-2.18. Missing: stable-2.20.",
+    remediation_plan: {file: "ci/tests.yml", steps: ["Add stable-2.20 to the Azure unit-test matrix."], references: []},
+  };
+  assert.match(vm.runInContext('complianceRequirement(check)', app.context), /^Azure:/);
+  assert.doesNotMatch(vm.runInContext('complianceRequirement(check)', app.context), /collections-standards/);
+  app.context.repo = {full_name: "example/azure", compliance: {checks: [app.context.check]}};
+  const copied = vm.runInContext('complianceReportMarkdown(repo)', app.context);
+  assert.match(copied, /Missing: stable-2.20/);
+  assert.match(copied, /ci\/tests.yml/);
+  assert.match(copied, /Azure unit-test matrix/);
+  assert.doesNotMatch(copied, /collections-standards|jobs\.<job>\.uses/);
+  app.context.check.status = "not_applicable";
+  assert.match(vm.runInContext('complianceRequirement(check)', app.context), /does not apply/);
+});
+
 test("team Markdown exports every repository and requirement independently of filters", async () => {
   const data = snapshot();
   data.generated_at = '2026-11-29T08:00:00Z';

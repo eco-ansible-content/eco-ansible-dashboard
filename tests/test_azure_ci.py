@@ -169,6 +169,32 @@ tests
 """})
         self.assertEqual(result.hits, [])
 
+    def test_information_only_commands_do_not_establish_checks(self):
+        result, _ = trace({"azure-pipelines.yml": """steps:
+- bash: |
+    ansible-test units --help
+    ansible-test sanity --list-tests
+    ansible-lint --version
+    ansible-galaxy collection build --help
+    antsibull-docs lint-collection-docs --plugin-docs --help
+"""})
+        self.assertEqual(result.hits, [])
+
+    def test_inline_core_install_is_bound_only_to_later_tests(self):
+        result, _ = trace({"azure-pipelines.yml": """steps:
+- bash: |
+    echo 'pip install ansible-core==2.16'
+    python -m pip install ansible-core==2.20.1
+    ansible-test units
+"""})
+        self.assertEqual(result.hits[0]["versions"], ["2.20.1"])
+
+    def test_opaque_python_or_scanner_entry_points_remain_unverified(self):
+        for command in ("python ci/checks.py", "python -m ci.tests", "tox -e units", "sonar-scanner"):
+            result, _ = trace({"azure-pipelines.yml": "steps: [{bash: '" + command + "'}]"})
+            self.assertTrue(result.notes)
+            self.assertEqual(result.hits, [])
+
 
 if __name__ == "__main__":
     unittest.main()

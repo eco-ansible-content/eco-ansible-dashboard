@@ -74,6 +74,14 @@
   "refresh_minutes": 30,
   "compliance": {
     "minimum_core_version": "2.16",
+    "azure_pipelines": {
+      "policy_source": "https://github.com/eco-ansible-content/collections-standards/blob/49c5370064753b62b01792f25473cf58b05b5d47/ci-standards-collection-developer.md",
+      "certification_core_versions": ["2.16", "2.18", "2.20"],
+      "sanity_core_versions": ["2.19", "2.21", "2.22", "devel"],
+      "unit_core_versions": ["2.16", "2.18", "2.19", "2.20", "2.21", "2.22", "devel"]
+    },
+    "azure_pipeline_paths": {},
+    "check_providers": {},
     "powershell_repositories": [
       "ansible-collections/ansible.windows",
       "ansible-collections/microsoft.ad",

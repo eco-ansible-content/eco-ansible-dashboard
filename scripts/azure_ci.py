@@ -13,9 +13,9 @@ import string
 import yaml
 
 if __package__:
-    from .compatibility import document, versions
+    from .compatibility import CORE_INSTALL, document, versions
 else:
-    from compatibility import document, versions
+    from compatibility import CORE_INSTALL, document, versions
 
 UNKNOWN = object()
 EXPR = re.compile(r"\$\{\{\s*(.*?)\s*\}\}", re.S)
@@ -197,7 +197,7 @@ class AzureTrace:
             for item in node:
                 self.yaml_node(item, path, context, chain, depth)
             return
-        if not isinstance(node, dict) or str(node.get("condition", "")).strip().lower() == "false":
+        if not isinstance(node, dict) or any(str(node.get(key, "")).strip().lower() == "false" for key in ("condition", "enabled")):
             return
         context = {**context, "variables": dict(context.get("variables", {}))}
         variables = node.get("variables", {})
@@ -206,6 +206,10 @@ class AzureTrace:
             resolved = substitute(value, context)
             if resolved is not UNKNOWN:
                 context["variables"][key] = resolved
+        if "stage" in node:
+            context["variables"]["__azure_stage"] = str(node["stage"])
+        if "job" in node:
+            context["variables"]["__azure_job"] = str(node["job"])
         # Evaluate each child only after entering its variable scope. Template
         # parameters still need deep expansion before crossing a file boundary.
         fields = {key: value for key, value in node.items() if key != "variables"}
@@ -218,6 +222,19 @@ class AzureTrace:
             self.yaml_node(node, path, context, chain, depth)
             return
         if not isinstance(node, dict):
+            return
+        strategy = node.get("strategy", {})
+        if isinstance(strategy, dict) and "matrix" in strategy:
+            matrix = strategy["matrix"]
+            if not isinstance(matrix, dict) or not matrix or len(matrix) > 256:
+                self.note(f"Azure job matrix could not be resolved in {path}")
+                return
+            for row in matrix.values():
+                if not isinstance(row, dict):
+                    self.note(f"Azure job matrix row could not be resolved in {path}")
+                    continue
+                self.yaml_node({key: value for key, value in node.items() if key != "strategy"}, path,
+                               {**context, "variables": {**context["variables"], **row}}, chain, depth)
             return
         if "template" in node:
             target = local_path(node["template"], path, relative=True)
@@ -232,6 +249,12 @@ class AzureTrace:
             self.note(f"An Azure command could not be resolved in {path}")
         task = str(node.get("task", "")).lower()
         inputs = node.get("inputs", {})
+        for task_name, kind in (("sonarcloudprepare@", "sonar_prepare"), ("sonarcloudanalyze@", "sonar_analyze"), ("sonarcloudpublish@", "sonar_publish")):
+            if task.startswith(task_name):
+                if re.fullmatch(re.escape(task_name) + r"\d+", task):
+                    self.hit(kind, task, path, chain, context["variables"], task)
+                else:
+                    self.note(f"Azure SonarCloud task version could not be resolved in {path}")
         if isinstance(inputs, dict) and task.startswith(("bash@", "powershell@", "shellscript@")):
             if isinstance(inputs.get("script"), str):
                 commands.append(inputs["script"])
@@ -248,6 +271,15 @@ class AzureTrace:
                 self.shell(command, [], environment, path, chain, depth + 1, inline=True, cwd=cwd)
         for key in ("stages", "jobs", "steps", "extends"):
             self.yaml_node(node.get(key), path, context, chain, depth)
+
+    def hit(self, kind, mode, path, chain, variables, command):
+        found = {version for key in ("ANSIBLE_CORE_VERSION", "ANSIBLE_VERSION", "ansible_version", "ansible_core_version")
+                 for version in versions(variables.get(key))}
+        item = {"kind": kind, "mode": mode, "path": path, "chain": list(chain),
+                "versions": sorted(found), "command": command,
+                "scope": (chain[0], variables.get("__azure_stage", ""), variables.get("__azure_job", ""))}
+        if item not in self.hits:
+            self.hits.append(item)
 
     def shell(self, text, args, variables, path, chain, depth, inline=False, cwd=""):
         if depth > 16:
@@ -365,15 +397,33 @@ class AzureTrace:
                     continue
                 if command[0] in {"bash", "sh", "source", "."} and len(command) > 1:
                     command = command[1:]
-                test = len(command) >= 2 and command[0] in {"ansible-test", "make"} and command[1] in {"units", "integration", "windows-integration", "network-integration"}
+                if any(flag in command for flag in ("--help", "-h", "--version", "--list-tests", "--list-targets")):
+                    continue
+                # Only an actual install command binds Core versions; prose,
+                # comments and echoed installation examples are not evidence.
+                if (command[0] in {"pip", "pip3"} and len(command) > 1 and command[1] == "install"
+                        or re.fullmatch(r"python[\d.]*", command[0]) and command[1:4] == ["-m", "pip", "install"]):
+                    installed = {version for value in CORE_INSTALL.findall(" ".join(command)) for version in versions(value)}
+                    if len(installed) == 1:
+                        values["ANSIBLE_CORE_VERSION"] = next(iter(installed))
+                test = len(command) >= 2 and command[0] in {"ansible-test", "make"} and command[1] in {"units", "integration", "windows-integration", "network-integration", "sanity"}
                 changelog = len(command) >= 2 and (command[:2] == ["antsibull-changelog", "lint"] or command[0] == "make" and command[1] in {"changelog-check", "changelog-lint"})
                 if test or changelog:
                     mode = command[1]
-                    found = {version for key in ("ANSIBLE_CORE_VERSION", "ANSIBLE_VERSION", "ansible_version", "ansible_core_version") for version in versions(values.get(key))}
-                    item = {"kind": "changelog" if changelog else "units" if mode == "units" else "integration", "mode": mode, "path": path,
-                            "chain": list(chain), "versions": sorted(found), "command": command[0] + " " + mode}
-                    if item not in self.hits:
-                        self.hits.append(item)
+                    self.hit("changelog" if changelog else mode if mode in {"units", "sanity"} else "integration",
+                             mode, path, chain, values, command[0] + " " + mode)
+                    continue
+                kind = None
+                if command[0] == "ansible-lint":
+                    kind = "ansible_lint"
+                elif command[:3] == ["ansible-galaxy", "collection", "build"]:
+                    kind = "collection_build"
+                elif command[0] == "galaxy-importer" or (re.fullmatch(r"python[\d.]*", command[0]) and command[1:3] == ["-m", "galaxy_importer"]):
+                    kind = "collection_import"
+                elif command[:2] == ["antsibull-docs", "lint-collection-docs"] and "--plugin-docs" in command:
+                    kind = "docs_lint"
+                if kind:
+                    self.hit(kind, kind, path, chain, values, " ".join(command))
                     continue
                 target = local_path(posixpath.join(cwd, command[0]))
                 if target and target.endswith((".sh", ".ps1")):
@@ -384,5 +434,8 @@ class AzureTrace:
                     self.shell(called, command[1:], values, target, (*chain, target), depth + 1, cwd=cwd)
                 elif command[0] in functions:
                     self.shell(functions[command[0]], command[1:], values, path, chain, depth + 1, inline=True, cwd=cwd)
+                elif (re.fullmatch(r"python[\d.]*", command[0]) and len(command) > 1 and
+                      (command[1].endswith(".py") or command[1] == "-m" and command[2:3] != ["pip"])) or command[0] in {"tox", "nox", "sonar-scanner"}:
+                    self.note(f"Azure CI entry point requires manual inspection in {path}: {command[0]}")
                 elif "$" in command[0]:
                     self.note(f"Azure script dispatch could not be resolved in {path}")
