@@ -14,14 +14,14 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/RedHatText-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/RedHatDisplay-Medium.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=bb3e72d8cf68">
-  <script defer src="app.js?v=257c54ea1be9"></script>
+  <link rel="stylesheet" href="styles.css?v=2b34de826b05">
+  <script defer src="app.js?v=a75a598b92c3"></script>
 </head>
 <body>
   <a class="skip-link" href="#dashboard">Skip to dashboard</a>
   <header class="topbar">
     <a class="brand" href="./" aria-label="Red Hat ECO Ansible dashboard home"><img class="brand-logo" src="assets/red-hat.svg" width="64" height="64" alt="Red Hat"><span class="brand-lockup"><span class="brand-parent">Red Hat</span><strong id="brand-name">ECO Ansible</strong></span></a>
-    <div class="topbar-actions"><a href="https://github.com/eco-ansible-content/eco-ansible-dashboard" target="_blank" rel="noopener noreferrer">GitHub</a><button id="layout-toggle" type="button" aria-label="Switch to tile layout" aria-pressed="false" aria-controls="repo-list">Tiles</button><button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button></div>
+    <div class="topbar-actions"><a href="https://github.com/eco-ansible-content/eco-ansible-dashboard" target="_blank" rel="noopener noreferrer">GitHub</a><button id="change-my-name" class="text-button" type="button" hidden>Change name</button><div class="header-toggles"><div id="for-me-controls" class="personal-filter"><button id="for-me" type="button" aria-pressed="false" aria-expanded="false" aria-controls="for-me-picker" disabled>All Repos</button></div><button id="layout-toggle" type="button" aria-label="Switch to tile layout" aria-pressed="false" aria-controls="repo-list">Tiles</button><button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button></div></div>
   </header>
   <main id="dashboard">
     <section class="page-heading" aria-labelledby="page-title"><div><h1 id="page-title">Repository overview</h1><p id="page-intro">Health, compatibility, and new issues across the team’s content.</p></div><div class="snapshot"><span id="snapshot-time">Loading snapshot…</span><button id="reload" type="button">Reload data</button></div></section>
@@ -50,9 +50,6 @@
     <nav class="view-tabs" aria-label="Dashboard views"><button id="repositories-tab" class="active" type="button" aria-pressed="true" data-view="repositories">Repositories <span id="repo-count">0</span></button><button id="issues-tab" type="button" aria-pressed="false" data-view="issues">New issues <span id="issue-count">—</span></button><button id="compliance-tab" type="button" aria-pressed="false" data-view="compliance">Compliance <span id="compliance-count">—</span></button></nav>
     <div id="details-display" class="details-display" hidden><span>Repository details</span><div role="group" aria-label="Repository details display"><button type="button" data-details-display="floating" aria-pressed="true">Floating window</button><button type="button" data-details-display="inline" aria-pressed="false">In-tile panel</button></div><span class="details-display-note">3:4 view · scroll inside</span></div>
     <section class="workspace" aria-label="Repository and issue browser">
-      <div id="for-me-controls" class="personal-filter">
-        <button id="for-me" type="button" aria-pressed="false" aria-expanded="false" aria-controls="for-me-picker" disabled>For me</button>
-        <button id="change-my-name" class="text-button" type="button" hidden>Change name</button>
         <form id="for-me-picker" class="for-me-picker" aria-label="Remember your name" hidden>
           <label for="remembered-name">Your name<select id="remembered-name" required><option value="">Choose your name</option></select></label>
           <button type="submit">Remember &amp; filter</button>
@@ -60,7 +57,6 @@
           <p>Remembered in this browser. Filters collections where you’re leader or backup.</p>
         </form>
         <p id="for-me-feedback" class="personal-filter-feedback" role="status" aria-live="polite" hidden></p>
-      </div>
       <div class="toolbar">
         <label class="search-label">Search<input id="search" type="search" placeholder="Search repositories, issues, labels, or contributors" aria-label="Search repositories, issues, labels, or contributors"></label>
         <label>Domain<select id="domain" aria-label="Filter by domain"><option value="">All domains</option></select></label>
@@ -97,7 +93,7 @@
         <p><strong>Unknown does not necessarily mean something is broken.</strong> A release workflow that runs only for tags may have no run on the latest default-branch commit. Open repository details to inspect individual workflows and their GitHub links.</p>
         <p><strong>Core:</strong> supported versions come from <code>meta/runtime.yml</code>. CI tested versions are configured coverage from public CI definitions, including Azure Pipelines and reusable workflows; they do not imply a successful run. Open repository details for source links.</p>
         <p><strong>Main Contributors:</strong> the team's assigned leader and backup, with GitHub identities verified from public collection commits. These assignments are maintained in the dashboard configuration; they are not a ranking of historical commit counts. The Contributor filter applies to collections in every view, including issues belonging to those collections. Unassigned roles remain explicit.</p>
-        <p><strong>For me:</strong> choose your name once, then use the button in Repositories or Compliance to toggle your contributor filter. Change name updates the saved choice. Your name is remembered only in this browser; it is a preference, not a GitHub sign-in. Each new page load starts with all contributors. Search, domain and status filters still apply.</p>
+        <p><strong>My Repos / All Repos:</strong> the header toggle shows whether your personal contributor filter is active in Repositories or Compliance. Choose your name once to switch to My Repos; press again to return to All Repos. Change name updates the saved choice. Your name is remembered only in this browser; it is a preference, not a GitHub sign-in. Each new page load starts with all contributors. Search, domain and status filters still apply.</p>
         <p><strong>Compliance:</strong> Each check is evaluated in its CI provider. GitHub Actions checks for certification, unit tests/Core coverage, changelog, documentation lint and SonarCloud require their matching reusable collections-standards workflow. Azure checks use reachable pipeline commands and tasks; reports list required, detected and missing Core versions. Mixed repositories can satisfy different checks in different providers. When a missing check has no known owner, its report offers both implementation options. Central GitHub callers must use full 40-character commit SHA pins; Azure jobs do not use these callers. GitHub Actions Dependabot updates apply where GitHub workflow files exist. Integration tests require no fixed Core-version matrix. Every collection must declare a minimum supported stable Core version at or above <span id="minimum-core-floor">2.16</span> in <code>meta/runtime.yml</code>. Disabled GitHub workflows count as configuration and are identified in provider notes. Green means all applicable configuration standards are met; red identifies known gaps. Not verified means evidence is incomplete, version bindings cannot be resolved, or a required target cannot be reused. PowerShell collections are exempt from unit tests/Core coverage and SonarCloud. Open View report for provider details, evidence chains, verdicts and provider-specific fixes. Configuration does not establish successful execution, secret availability, SonarCloud quality-gate results or test-target coverage.</p>
         <p><strong>Issues:</strong> New issues counts open issues created in the past seven days. Total open issues counts all currently open issues, regardless of when they were created. Both counts exclude pull requests. Needs triage means a needs-triage label, or no assignee/comments and no triaged label. This is a configurable signal of likely pending work, not proof that nobody has read the issue.</p>
         <p><strong>Update schedule:</strong> fresh data collection is scheduled every 30 minutes, at 7 and 37 minutes past each hour (UTC). Collection also runs after pushes to this dashboard’s <code>main</code> branch, or manually through Actions → Dashboard → Run workflow in the dashboard repository. Changes in monitored repositories appear after the next successful collection and deployment. GitHub can delay or drop scheduled runs, so this interval is an intended cadence rather than a guaranteed refresh.</p>

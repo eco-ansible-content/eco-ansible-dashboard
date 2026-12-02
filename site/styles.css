@@ -46,13 +46,14 @@ input { caret-color: var(--accent); }
 input::placeholder { color: var(--muted); opacity: 1; }
 .skip-link { position: absolute; top: -80px; left: 16px; padding: 12px; background: var(--surface); z-index: 10; }
 .skip-link:focus { top: 8px; }
-.topbar { min-height: 96px; border-bottom: 1px solid #383838; background: #151515; color: #fff; padding: 16px max(32px, calc((100vw - 1376px) / 2)); display: flex; justify-content: space-between; align-items: center; gap: 24px; }
+.topbar { min-height: 96px; border-bottom: 1px solid #383838; background: #151515; color: #fff; padding: 16px max(32px, calc((100vw - 1376px) / 2)); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 24px; }
 .brand { display: flex; align-items: center; gap: 24px; color: #fff; }
 .brand-logo { display: block; width: 64px; height: 64px; flex-shrink: 0; }
 .brand-lockup { display: flex; flex-direction: column; justify-content: center; min-height: 56px; border-left: 1px solid #fff; padding-left: 24px; }
 .brand-parent, .brand strong { color: #fff; font: 400 24px/1.15 "Red Hat Display", sans-serif; }
 .brand strong { font-weight: 700; }
 .topbar-actions { display: flex; align-items: center; gap: 24px; font-size: 14px; }
+.header-toggles { display: flex; align-items: center; gap: 24px; }
 main { max-width: 1440px; padding: 32px; margin: auto; }
 .page-heading { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-bottom: 24px; }
 h1 { font-family: "Red Hat Display", sans-serif; font-size: 36px; line-height: 1.2; font-weight: 500; margin: 0 0 8px; text-wrap: balance; }
@@ -81,14 +82,16 @@ h1 { font-family: "Red Hat Display", sans-serif; font-size: 36px; line-height: 1
 .view-tabs button.active { color: var(--ink); border-bottom-color: var(--selected); font-weight: 700; }
 .view-tabs span { font-size: 14px; margin-left: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .workspace { background: var(--surface); border: 1px solid var(--border); border-radius: 0; }
-.personal-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 20px 24px 12px; }
-#for-me[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--raised); }
+.personal-filter { display: inline-flex; align-items: center; gap: 12px; }
+#for-me[aria-pressed="true"] { border-color: #92c5f9; color: #92c5f9; background: #292929; }
+.topbar-actions #change-my-name { border-color: transparent; }
 .text-button { border-color: transparent; background: transparent; color: var(--accent); }
 .text-button:hover { text-decoration: underline; }
-.for-me-picker { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding-block: 8px; }
+.for-me-picker { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 24px 24px 0; }
 .for-me-picker label { display: grid; gap: 8px; font-size: 14px; font-weight: 500; }
 .for-me-picker select { min-width: 200px; height: 48px; padding: 8px 12px; border-radius: 0; font-size: 16px; }
 .for-me-picker p, .personal-filter-feedback { flex-basis: 100%; margin: 0; font-size: 14px; color: var(--muted); }
+.personal-filter-feedback { padding: 12px 24px 0; }
 .toolbar { padding: 24px 24px 16px; display: grid; grid-template-columns: minmax(280px, 1fr) repeat(4, minmax(130px, 176px)); gap: 16px; align-items: end; }
 .toolbar label { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 500; color: var(--ink); min-width: 0; }
 .toolbar input, .toolbar select { width: 100%; min-width: 0; height: 48px; padding: 8px 12px; font-size: 16px; border-radius: 0; }
@@ -205,6 +208,7 @@ footer { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border
   .brand-lockup { min-height: 44px; padding-left: 12px; }
   .brand-parent, .brand strong { font-size: 18px; }
   .topbar-actions { gap: 12px; font-size: 14px; margin-left: auto; }
+  .header-toggles { gap: 12px; }
   .topbar-actions button { font-size: 14px; padding: 8px 10px; }
   main { padding: 26px 16px; }
   h1 { font-size: 28px; }
@@ -219,7 +223,8 @@ footer { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border
   .view-tabs { gap: 0; margin-bottom: 16px; }
   .view-tabs button { font-size: 16px; padding: 12px 16px; }
   .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 18px 16px 12px; gap: 12px; }
-  .personal-filter { padding: 16px 16px 12px; }
+  .for-me-picker { padding: 16px 16px 0; }
+  .personal-filter-feedback { padding: 12px 16px 0; }
   .for-me-picker label { flex-basis: 100%; min-width: 0; }
   .for-me-picker select { width: 100%; min-width: 0; }
   .toolbar input, .toolbar select { padding: 8px 10px; }

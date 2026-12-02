@@ -1,5 +1,5 @@
 {
-  "source": "Team leader/backup mapping supplied on 2026-12-01. MariaDB uses the MySQL assignment as confirmed by the user. WSL and validated content follow their matching domains. Identities verified from linked public collection commits.",
+  "source": "Team leader/backup mapping supplied on 2026-12-01. MariaDB uses the MySQL assignment as confirmed by the user. Validated content follows its matching domains. WSL is led by Mike Morency with no backup, and IIS is led by Hen Yaish with no backup, as confirmed by the user on 2026-12-02. Identities verified from linked public collection commits.",
   "people": {
     "mikemorency": {
       "name": "Mike Morency",
@@ -48,7 +48,7 @@
       "backup": null
     },
     "ansible-collections/microsoft.iis": {
-      "leader": null,
+      "leader": "Yaish25491",
       "backup": null
     },
     "ansible-collections/microsoft.mecm": {
@@ -68,8 +68,8 @@
       "backup": "mikemorency"
     },
     "ansible-collections/microsoft.wsl": {
-      "leader": "Yaish25491",
-      "backup": "shahargolshani"
+      "leader": "mikemorency",
+      "backup": null
     },
     "ansible-collections/splunk.es": {
       "leader": "shahargolshani",

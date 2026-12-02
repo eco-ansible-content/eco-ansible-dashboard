@@ -72,17 +72,18 @@ function updateForMe() {
   const people = availableContributors(), known = people.has(view.me), button = byId("for-me");
   const active = known && byId("contributor").value === view.me;
   button.disabled = people.size === 0;
-  button.textContent = known ? `For me: ${people.get(view.me)}` : "For me";
+  button.textContent = active ? "My Repos" : "All Repos";
+  button.setAttribute("title", known ? `${people.get(view.me)} — ${active ? "show all repositories" : "show my repositories"}` : "Choose your name to show your repositories");
   button.setAttribute("aria-pressed", String(active));
   button.setAttribute("aria-expanded", String(!byId("for-me-picker").hidden));
-  byId("change-my-name").hidden = !known || !byId("for-me-picker").hidden;
+  byId("change-my-name").hidden = view.mode === "issues" || !known || !byId("for-me-picker").hidden;
   byId("for-me-controls").hidden = view.mode === "issues";
-  if (view.mode === "issues") closeNamePicker(false);
+  if (view.mode === "issues") { closeNamePicker(false); byId("for-me-feedback").hidden = true; }
 }
 function closeNamePicker(restoreFocus = true) {
   byId("for-me-picker").hidden = true;
   byId("for-me").setAttribute("aria-expanded", "false");
-  byId("change-my-name").hidden = !availableContributors().has(view.me);
+  byId("change-my-name").hidden = view.mode === "issues" || !availableContributors().has(view.me);
   if (restoreFocus) byId("for-me").focus();
 }
 function openNamePicker() {
@@ -716,7 +717,7 @@ byId("for-me").addEventListener("click", toggleForMe);
 byId("change-my-name").addEventListener("click", openNamePicker);
 byId("for-me-picker").addEventListener("submit", rememberMyName);
 byId("cancel-my-name").addEventListener("click", () => closeNamePicker());
-byId("for-me-controls").addEventListener("keydown", event => {
+for (const id of ["for-me-controls", "for-me-picker"]) byId(id).addEventListener("keydown", event => {
   if (event.key === "Escape" && !byId("for-me-picker").hidden) { event.preventDefault(); closeNamePicker(); }
 });
 byId("reload").addEventListener("click", () => loadSnapshot(true));
