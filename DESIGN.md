@@ -192,7 +192,7 @@ Controls inherit the body font before local size and weight adjustments. Issue t
 
 The main container has a maximum width of (1440px) with (32px) padding. The masthead uses (32px) minimum horizontal padding and aligns to the content at larger widths. Reused spacing follows the frontmatter's measured steps; the implementation also uses small contextual gaps for icon-label pairs and metadata.
 
-The filter toolbar starts with a flexible search column and three filter columns. At (1150px), search spans the toolbar above three equal filters. At (1000px), repository column headers disappear, repository rows become a two-column arrangement, compatibility and release fields span the width, visible mobile labels provide context, and detail sections stack. At (600px), page heading and issue rows stack, the summary becomes a two-column grid, toolbar filters use two columns, and main padding becomes (26px 16px). Long repository names, issue titles, and source values wrap.
+The filter toolbar starts with a flexible search column and four filter columns, including Contributor. At (1150px), search spans the toolbar above four equal filters. At (1000px), repository column headers disappear, repository rows become a two-column arrangement, compatibility and release fields span the width, visible mobile labels provide context, and detail sections stack. At (600px), page heading and issue rows stack, the summary becomes a two-column grid, toolbar filters use two columns, and main padding becomes (26px 16px). Long repository names, contributor names, issue titles, and source values wrap.
 
 ## Elevation & Depth
 
@@ -237,6 +237,10 @@ Status labels are compact inline icon-and-word pairs. The inline SVG is (16px), 
 ### Repository details and data context
 
 Native disclosure summaries use blue text and an underline on hover; expansion reveals a raised grid of source-linked sections. Preserve the distinction between supported Core metadata, configured CI-tested versions, and Actions outcomes. Error/stale notices and unknown counts remain explicit; presentation must not imply that incomplete data is success. Source links and the reading guide are part of the information hierarchy.
+
+Main Contributors appears within the Activity section of repository details. Two compact definition-list rows identify Leader and Backup, with blue profile-name links, secondary GitHub logins, and explicit Not assigned values. The contributor selector uses the existing native select treatment and filters by either role across all dashboard views. Avoid avatars or extra badges; the names and roles carry the information.
+
+For me is a compact quick action above the filter toolbar in Repositories and Compliance. It uses the native neutral button style; the active state adds the interactive text/border color and raised surface, with aria-pressed exposing its state. A saved name appears in the button, with a secondary Change name action. The inline chooser uses a labeled native select and explicit Remember & filter / Cancel actions, wraps on phones and closes with Escape. Do not introduce an authentication modal or a separate visual identity for this browser preference.
 
 ## Do's and Don'ts
 

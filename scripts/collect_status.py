@@ -16,9 +16,11 @@ from urllib.request import Request, urlopen
 if __package__:
     from .compatibility import collect_compatibility
     from .compliance import collect_compliance, validate_policy
+    from .contributors import collection_contributors, validate_contributors
 else:
     from compatibility import collect_compatibility
     from compliance import collect_compliance, validate_policy
+    from contributors import collection_contributors, validate_contributors
 
 API = "https://api.github.com"
 SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -156,6 +158,12 @@ def load_config(path):
     if "include_no_activity" in triage and not isinstance(triage["include_no_activity"], bool):
         raise ValueError("triage.include_no_activity must be true or false")
     validate_policy(config.get("compliance", {}))
+    if "contributors_file" in config:
+        if (not isinstance(config["contributors_file"], str) or not config["contributors_file"]
+                or Path(config["contributors_file"]).is_absolute() or ".." in Path(config["contributors_file"]).parts):
+            raise ValueError("contributors_file must be a path relative to the repository configuration")
+        config["contributors"] = json.loads((Path(path).parent / config["contributors_file"]).read_text())
+    validate_contributors(config.get("contributors", {}))
     return config
 
 
@@ -285,6 +293,7 @@ def collect_repo(api, repo, config):
         "open_prs": None, "open_issues": None, "commit": None, "release": None,
         "ci": {"state": "unknown", "workflows": []}, "errors": [],
         "issue_activity": None, "compatibility": None,
+        "main_contributors": collection_contributors(slug, config),
     }
 
     def fetch(label, call, allowed=()):

@@ -77,6 +77,25 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
 
 The optional `repositories` list supports extra ungrouped repositories. Groups, explicit selections, and optional organization discovery are combined and deduplicated. `display_names` gives a repository a readable label while preserving its actual GitHub URL: `ansible-collections/azure` is shown as `azure.azcollection`, and the Splunk EDA Technology Add-on is labeled separately from collections.
 
+### Main Contributors
+
+The **Contributor** filter selects collections whose assigned leader or backup matches the selected person. It combines with search, domain and status filters in Repositories, New issues and Compliance; in New issues it selects the collection's assigned contributors, rather than the issue author. Free-text search also matches display names and GitHub logins. Repository details show **Main Contributors** with both roles and profile links (under Activity in the floating/in-tile detail views).
+
+`contributors_file` loads `config/contributors.json` relative to the repository configuration. That file contains the team's explicit leader/backup assignments and six identities verified against linked public collection commits:
+
+| Contributor | GitHub account |
+| --- | --- |
+| Bill Peck | [p3ck](https://github.com/p3ck) |
+| Hen Yaish | [Yaish25491](https://github.com/Yaish25491) |
+| Jorge Gallegos | [thekad](https://github.com/thekad) |
+| Mike Morency | [mikemorency](https://github.com/mikemorency) |
+| Ron Gershburg | [ronger4](https://github.com/ronger4) |
+| Shahar Golshani | [shahargolshani](https://github.com/shahargolshani) |
+
+Assignments cover all 26 monitored repositories. WSL and validated-content repositories follow their corresponding domains; MariaDB uses the MySQL assignment as confirmed by the team. Keep `null` for an unassigned role: historical commit rankings must not silently replace the team's assignments. IIS currently has neither role assigned and is available through **Unassigned**. Older snapshots without contributor data say it is unavailable instead of claiming the collection is unassigned. Names and roles are copied into each collected snapshot, so no live spreadsheet access or additional GitHub API requests are needed during scheduled collection. Review this mapping when responsibilities change; it is not automatically synchronized with the original spreadsheet.
+
+**For me** is a shortcut in Repositories and Compliance. On first use, choose your name and select **Remember & filter**. The browser stores your GitHub login under `eco-person`; later clicks toggle the matching leader/backup filter without asking again. **Change name** updates the saved identity. Domain, search and status filters are preserved, as is the active contributor selection when switching views. Selecting another contributor turns the shortcut off. A new page load remembers the name but starts with all contributors; Reload data within the page preserves the current filter. In New issues the shortcut is hidden, while the shared Contributor filter remains available. No GitHub cookies, authentication, tokens or server-side identity storage are involved. If browser storage is blocked, the choice works for the current visit and the page explains that it cannot persist it. Removed or unavailable identities never silently filter the page.
+
 Archived repositories are excluded by default; forks are included because a team's collection may be a fork. Private and internal repositories are never published, even when the collector's token can access them. An explicitly selected non-public repository makes collection fail.
 
 By default, CI monitors all active Actions workflows. To monitor only your CI workflows, select exact workflow names or repository-relative paths per repository:
