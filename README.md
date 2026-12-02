@@ -8,7 +8,7 @@ Public repositories → scheduled collector → status.json → GitHub Pages
 
 ## Choose the collections
 
-The dashboard is hosted in `eco-ansible-content/eco-ansible-dashboard`. Its 26 monitored repositories span `ansible-collections`, `ansible`, and `redhat-cop`, organized into eight domains: VMware, Proxmox, Microsoft / Windows, Splunk, ServiceNow, Cloud, Database, and Validated Content.
+The dashboard is hosted in `eco-ansible-content/eco-ansible-dashboard`. It monitors 27 repositories across `ansible-collections`, `ansible`, `redhat-cop`, and `CiscoDevNet`. Repositories use nine domains: VMware, Proxmox, Cisco, Microsoft / Windows, Splunk, ServiceNow, Cloud, Database, and Validated Content.
 
 Edit `config/repos.json` to add or remove team repositories under `groups`. Keep `organizations` empty to monitor only these explicit selections. The dashboard preserves domain order, groups rows by domain, and provides a domain filter that combines with search and CI filters. Sorting applies within each domain; summary cards cover the whole team.
 
@@ -24,6 +24,9 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
     ],
     "Proxmox": [
       "ansible-collections/ansible.proxmox"
+    ],
+    "Cisco": [
+      "CiscoDevNet/intersight-ansible"
     ],
     "Microsoft / Windows": [
       "ansible-collections/ansible.windows",
@@ -68,6 +71,7 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
   "include_forks": true,
   "display_names": {
     "ansible-collections/azure": "azure.azcollection",
+    "CiscoDevNet/intersight-ansible": "cisco.intersight",
     "ansible/splunk-eda-ta": "splunk-eda-ta (EDA Technology Add-on)"
   },
   "workflows": {},
@@ -76,6 +80,8 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
 ```
 
 The optional `repositories` list supports extra ungrouped repositories. Groups, explicit selections, and optional organization discovery are combined and deduplicated. `display_names` gives a repository a readable label while preserving its actual GitHub URL: `ansible-collections/azure` is shown as `azure.azcollection`, and the Splunk EDA Technology Add-on is labeled separately from collections.
+
+The Cisco group shows `CiscoDevNet/intersight-ansible` as `cisco.intersight`.
 
 Archived repositories are excluded by default; forks are included because a team's collection may be a fork. Private and internal repositories are never published, even when the collector's token can access them. An explicitly selected non-public repository makes collection fail.
 
