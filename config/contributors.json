@@ -40,8 +40,8 @@
       "backup": "Yaish25491"
     },
     "CiscoDevNet/intersight-ansible": {
-      "leader": null,
-      "backup": null
+      "leader": "ronger4",
+      "backup": "shahargolshani"
     },
     "ansible-collections/ansible.windows": {
       "leader": "Yaish25491",
