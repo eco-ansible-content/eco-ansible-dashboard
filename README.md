@@ -8,7 +8,7 @@ Public repositories → scheduled collector → status.json → GitHub Pages
 
 ## Choose the collections
 
-The dashboard is hosted in `eco-ansible-content/eco-ansible-dashboard`. Its 26 monitored repositories span `ansible-collections`, `ansible`, and `redhat-cop`, organized into eight domains: VMware, Proxmox, Microsoft / Windows, Splunk, ServiceNow, Cloud, Database, and Validated Content.
+The dashboard is hosted in `eco-ansible-content/eco-ansible-dashboard`. It monitors 27 repositories across `ansible-collections`, `ansible`, `redhat-cop`, and `CiscoDevNet`. Repositories use nine domains: VMware, Proxmox, Cisco, Microsoft / Windows, Splunk, ServiceNow, Cloud, Database, and Validated Content.
 
 Edit `config/repos.json` to add or remove team repositories under `groups`. Keep `organizations` empty to monitor only these explicit selections. The dashboard preserves domain order, groups rows by domain, and provides a domain filter that combines with search and CI filters. Sorting applies within each domain; summary cards cover the whole team.
 
@@ -24,6 +24,9 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
     ],
     "Proxmox": [
       "ansible-collections/ansible.proxmox"
+    ],
+    "Cisco": [
+      "CiscoDevNet/intersight-ansible"
     ],
     "Microsoft / Windows": [
       "ansible-collections/ansible.windows",
@@ -68,6 +71,7 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
   "include_forks": true,
   "display_names": {
     "ansible-collections/azure": "azure.azcollection",
+    "CiscoDevNet/intersight-ansible": "cisco.intersight",
     "ansible/splunk-eda-ta": "splunk-eda-ta (EDA Technology Add-on)"
   },
   "workflows": {},
@@ -76,6 +80,8 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
 ```
 
 The optional `repositories` list supports extra ungrouped repositories. Groups, explicit selections, and optional organization discovery are combined and deduplicated. `display_names` gives a repository a readable label while preserving its actual GitHub URL: `ansible-collections/azure` is shown as `azure.azcollection`, and the Splunk EDA Technology Add-on is labeled separately from collections.
+
+The Cisco group shows `CiscoDevNet/intersight-ansible` as `cisco.intersight`.
 
 ### Main Contributors
 
@@ -92,7 +98,11 @@ The **Contributor** filter selects collections whose assigned leader or backup m
 | Ron Gershburg | [ronger4](https://github.com/ronger4) |
 | Shahar Golshani | [shahargolshani](https://github.com/shahargolshani) |
 
-Assignments cover all 26 monitored repositories. WSL is led by Mike Morency with no backup. Validated-content repositories follow their corresponding domains; MariaDB uses the MySQL assignment as confirmed by the team. Keep `null` for an unassigned role: historical commit rankings must not silently replace the team's assignments. IIS is led by Hen Yaish, with no backup assigned. **Unassigned** is available when a collection has neither role assigned. Older snapshots without contributor data say it is unavailable instead of claiming the collection is unassigned. Names and roles are copied into each collected snapshot, so no live spreadsheet access or additional GitHub API requests are needed during scheduled collection. Review this mapping when responsibilities change; it is not automatically synchronized with the original spreadsheet.
+Contributor records cover all 27 monitored repositories. WSL uses Mike Morency as leader and has no backup. Validated content uses the assignments for its corresponding domains. MariaDB uses the MySQL assignment, as confirmed by the team. IIS uses Hen Yaish as leader and has no backup. Cisco Intersight uses `ronger4` as leader and `shahargolshani` as backup.
+
+Keep `null` for an unassigned role. Do not use historical commit rankings to replace the team's assignments. **Unassigned** is available when a collection has neither role assigned.
+
+Older snapshots without contributor data show that the data is unavailable. Each collected snapshot includes names and roles. Scheduled collection does not need access to a live spreadsheet or extra GitHub API requests. Review these assignments when responsibilities change. The assignments do not update automatically from the original spreadsheet.
 
 **My Repos / All Repos** is a toggle beside the layout and theme controls in the header of Repositories and Compliance. The label shows the current personal-filter state: My Repos when active, All Repos otherwise. The saved name is available in its tooltip. On first use, choose your name and select **Remember & filter**. The browser stores your GitHub login under `eco-person`; later clicks toggle the matching leader/backup filter without asking again. **Change name** updates the saved identity. Domain, search and status filters are preserved, as is the active contributor selection when switching views. Selecting another contributor turns the shortcut off. A new page load remembers the name but starts with all contributors; Reload data within the page preserves the current filter. In New issues the shortcut is hidden, while the shared Contributor filter remains available. No GitHub cookies, authentication, tokens or server-side identity storage are involved. If browser storage is blocked, the choice works for the current visit and the page explains that it cannot persist it. Removed or unavailable identities never silently filter the page.
 

@@ -11,6 +11,9 @@
     "Proxmox": [
       "ansible-collections/ansible.proxmox"
     ],
+    "Cisco": [
+      "CiscoDevNet/intersight-ansible"
+    ],
     "Microsoft / Windows": [
       "ansible-collections/ansible.windows",
       "ansible-collections/microsoft.ad",
@@ -54,6 +57,7 @@
   "include_forks": true,
   "display_names": {
     "ansible-collections/azure": "azure.azcollection",
+    "CiscoDevNet/intersight-ansible": "cisco.intersight",
     "ansible/splunk-eda-ta": "splunk-eda-ta (EDA Technology Add-on)"
   },
   "workflows": {},
