@@ -5,15 +5,24 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-async function dashboard(snapshot, {storedLayout, storageBlocked = false} = {}) {
-  const storage = new Map(storedLayout ? [["eco-layout", storedLayout]] : []);
+test("versioned asset URLs match the shipped JavaScript and stylesheet", () => {
+  const {createHash} = require("node:crypto");
+  const html = fs.readFileSync(path.join(__dirname, "../site/index.html"), "utf8");
+  for (const asset of ['app.js', 'styles.css']) {
+    const digest = createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../site', asset))).digest('hex').slice(0, 12);
+    assert.ok(html.includes(`${asset}?v=${digest}`), `${asset} needs a new cache version after content changes`);
+  }
+});
+
+async function dashboard(snapshot, {storedLayout, storedPerson, storageBlocked = false} = {}) {
+  const storage = new Map([...(storedLayout ? [["eco-layout", storedLayout]] : []), ...(storedPerson ? [["eco-person", storedPerson]] : [])]);
   const html = fs.readFileSync(path.join(__dirname, "../site/index.html"), "utf8");
   const defaultTriage = html.match(/<select id="triage"[^>]*><option value="([^"]+)"/)[1];
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
       value: ["status", "compliance-status"].includes(id) ? "all" : id === "sort" ? "name" : id === "triage" ? defaultTriage : "",
-      hidden: false, textContent: "", innerHTML: "", disabled: false,
+      hidden: ["for-me-picker", "for-me-feedback", "change-my-name"].includes(id), textContent: "", innerHTML: "", disabled: false,
       attributes: new Map(), listeners: new Map(), querySelectorAll: () => [], classList: {toggle() {}},
       setAttribute(name, value) { this.attributes.set(name, value); },
       removeAttribute(name) { this.attributes.delete(name); },
@@ -430,6 +439,214 @@ test("Azure requirements and copied fixes retain their provider-specific version
   assert.doesNotMatch(copied, /collections-standards|jobs\.<job>\.uses/);
   app.context.check.status = "not_applicable";
   assert.match(vm.runInContext('complianceRequirement(check)', app.context), /does not apply/);
+});
+
+function contributorSnapshot() {
+  const data = snapshot();
+  const person = (login, name, role = "leader") => ({login, name, role, url: `https://github.com/${login}`});
+  data.repositories = [
+    {name: "alpha", people: [person("p3ck", "Bill Peck"), person("Yaish25491", "Hen Yaish", "backup")]},
+    {name: "beta", people: [person("ronger4", "Ron Gershburg"), person("p3ck", "Bill Peck", "backup")]},
+    {name: "unassigned", people: []},
+  ].map((entry, index) => ({...detailedReportRepo(), name: entry.name, full_name: `example/${entry.name}`, url: `https://github.com/example/${entry.name}`,
+    group: index ? "Cloud" : "Windows", description: "Collection description",
+    main_contributors: {status: entry.people.length ? "assigned" : "unassigned", people: entry.people},
+    issue_activity: {new_count: 1, untriaged_count: 0, recent: [{number: index + 1, title: `Issue for ${entry.name}`, url: `https://github.com/example/${entry.name}/issues/1`, labels: [], created_at: '2026-12-01T08:00:00Z', comments: 0}]},
+  }));
+  return data;
+}
+
+function chooseMyName(app, login) {
+  app.element('remembered-name').value = login;
+  app.element('for-me-picker').listeners.get('submit')({preventDefault() {}});
+}
+
+test("For me asks for a name once then toggles leader and backup assignments in both views", async () => {
+  const app = await dashboard(contributorSnapshot());
+  assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'false');
+  assert.equal(app.element('for-me-picker').hidden, true);
+  app.element('for-me').listeners.get('click')();
+  assert.equal(app.element('for-me-picker').hidden, false);
+  assert.equal(app.element('remembered-name').focused, true);
+  assert.equal(app.element('for-me').attributes.get('aria-expanded'), 'true');
+  chooseMyName(app, 'p3ck');
+  assert.equal(app.storage.get('eco-person'), 'p3ck');
+  assert.equal(app.element('for-me').textContent, 'For me: Bill Peck');
+  assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'true');
+  assert.equal(app.element('shown-count').textContent, 'Showing 2 of 3 repositories');
+  assert.equal(app.element('for-me-picker').hidden, true);
+  vm.runInContext('setView("compliance")', app.context);
+  assert.equal(app.element('contributor').value, 'p3ck');
+  assert.equal(app.element('for-me-controls').hidden, false);
+  assert.doesNotMatch(app.element('compliance-list').innerHTML, /example\/unassigned/);
+  app.element('for-me').listeners.get('click')();
+  assert.equal(app.element('contributor').value, '');
+  assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'false');
+  assert.equal(app.element('shown-count').textContent, 'Showing 3 of 3 repositories');
+  app.element('for-me').listeners.get('click')();
+  assert.equal(app.element('contributor').value, 'p3ck');
+  assert.equal(app.element('for-me-picker').hidden, true);
+});
+
+test("a remembered identity survives a page load without automatically filtering the new visit", async () => {
+  const app = await dashboard(contributorSnapshot(), {storedPerson: 'Yaish25491'});
+  assert.equal(app.element('for-me').textContent, 'For me: Hen Yaish');
+  assert.equal(app.element('contributor').value, '');
+  assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'false');
+  app.element('for-me').listeners.get('click')();
+  assert.equal(app.element('contributor').value, 'yaish25491');
+  assert.equal(app.element('shown-count').textContent, 'Showing 1 of 3 repositories');
+  await app.reload();
+  assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'true');
+});
+
+test("For me preserves other filters and manual contributor selection controls the pressed state", async () => {
+  const data = contributorSnapshot();
+  data.repositories[0].compliance.state = 'compliant';
+  const app = await dashboard(data, {storedPerson:'p3ck'});
+  app.element('domain').value = 'Cloud';
+  app.element('search').value = 'beta';
+  app.element('compliance-status').value = 'non_compliant';
+  vm.runInContext('setView("compliance")', app.context);
+  app.element('for-me').listeners.get('click')();
+  assert.equal(app.element('shown-count').textContent, 'Showing 1 of 3 repositories');
+  assert.equal(app.element('domain').value, 'Cloud');
+  assert.equal(app.element('search').value, 'beta');
+  assert.equal(app.element('compliance-status').value, 'non_compliant');
+  app.element('contributor').value = 'ronger4';
+  app.element('contributor').listeners.get('change')();
+  assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'false');
+  app.element('contributor').value = 'p3ck';
+  app.element('contributor').listeners.get('change')();
+  assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'true');
+});
+
+test("changing or cancelling a remembered name does not leave stale contributor filters", async () => {
+  const app = await dashboard(contributorSnapshot(), {storedPerson:'p3ck'});
+  app.element('for-me').listeners.get('click')();
+  app.element('change-my-name').listeners.get('click')();
+  app.element('remembered-name').value = 'ronger4';
+  app.element('cancel-my-name').listeners.get('click')();
+  assert.equal(app.storage.get('eco-person'), 'p3ck');
+  assert.equal(app.element('contributor').value, 'p3ck');
+  app.element('change-my-name').listeners.get('click')();
+  chooseMyName(app, 'ronger4');
+  assert.equal(app.storage.get('eco-person'), 'ronger4');
+  assert.equal(app.element('for-me').textContent, 'For me: Ron Gershburg');
+  assert.equal(app.element('contributor').value, 'ronger4');
+  assert.equal(app.element('shown-count').textContent, 'Showing 1 of 3 repositories');
+  app.element('change-my-name').listeners.get('click')();
+  app.element('for-me-controls').listeners.get('keydown')({key:'Escape',preventDefault() {}});
+  assert.equal(app.element('for-me-picker').hidden, true);
+  assert.equal(app.element('for-me').focused, true);
+});
+
+test("For me continues to work for this visit if browser storage is blocked", async () => {
+  const app = await dashboard(contributorSnapshot(), {storageBlocked:true});
+  app.element('for-me').listeners.get('click')();
+  chooseMyName(app,'p3ck');
+  assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'true');
+  assert.match(app.element('for-me-feedback').textContent, /for this visit only/);
+  app.element('for-me').listeners.get('click')();
+  assert.equal(app.element('contributor').value, '');
+});
+
+test("invalid or removed saved identities never become active personal filters", async () => {
+  for (const storedPerson of ['<script>', '__unassigned__', 'removed-user']) {
+    const app = await dashboard(contributorSnapshot(), {storedPerson});
+    assert.equal(app.element('for-me').textContent, 'For me');
+    assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'false');
+    app.element('for-me').listeners.get('click')();
+    chooseMyName(app, 'not-in-the-team');
+    assert.equal(app.element('contributor').value, '');
+  }
+  const app = await dashboard(snapshot(), {storedPerson:'p3ck'});
+  assert.equal(app.element('for-me').disabled, true);
+  assert.equal(app.storage.get('eco-person'), 'p3ck');
+});
+
+test("New issues keeps the contributor filter but hides the personal shortcut and closes its picker", async () => {
+  const app = await dashboard(contributorSnapshot(), {storedPerson:'p3ck'});
+  app.element('for-me').listeners.get('click')();
+  app.element('change-my-name').listeners.get('click')();
+  vm.runInContext('setView("issues")', app.context);
+  assert.equal(app.element('for-me-controls').hidden, true);
+  assert.equal(app.element('for-me-picker').hidden, true);
+  assert.equal(app.element('contributor').value, 'p3ck');
+  vm.runInContext('setView("compliance")', app.context);
+  assert.equal(app.element('for-me-controls').hidden, false);
+  assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'true');
+});
+
+test("contributor filter includes leaders and backups across repositories compliance and issues", async () => {
+  const app = await dashboard(contributorSnapshot());
+  assert.equal(app.element('contributor').innerHTML.match(/>Bill Peck</g).length, 1);
+  app.element('contributor').value = 'p3ck';
+  app.element('contributor').listeners.get('change')();
+  assert.match(app.element('repo-list').innerHTML, /example\/alpha|example\/beta/);
+  assert.doesNotMatch(app.element('repo-list').innerHTML, /example\/unassigned/);
+  assert.equal(app.element('shown-count').textContent, 'Showing 2 of 3 repositories');
+  vm.runInContext('setView("compliance")', app.context);
+  assert.equal(app.element('contributor').value, 'p3ck');
+  assert.doesNotMatch(app.element('compliance-list').innerHTML, /example\/unassigned/);
+  vm.runInContext('setView("issues")', app.context);
+  assert.match(app.element('issue-list').innerHTML, /Issue for alpha/);
+  assert.match(app.element('issue-list').innerHTML, /Issue for beta/);
+  assert.doesNotMatch(app.element('issue-list').innerHTML, /Issue for unassigned/);
+  app.element('domain').value = 'Windows';
+  vm.runInContext('render()', app.context);
+  assert.match(app.element('issue-list').innerHTML, /Issue for alpha/);
+  assert.doesNotMatch(app.element('issue-list').innerHTML, /Issue for beta/);
+});
+
+test("free text search recognizes contributor names and logins in every view", async () => {
+  const app = await dashboard(contributorSnapshot());
+  for (const query of ['RON GERSHBURG', 'ronger4']) for (const mode of ['repositories', 'compliance', 'issues']) {
+    app.element('search').value = query;
+    app.context.mode = mode;
+    vm.runInContext('setView(mode)', app.context);
+    const target = mode === 'repositories' ? 'repo-list' : mode === 'compliance' ? 'compliance-list' : 'issue-list';
+    assert.match(app.element(target).innerHTML, /example\/beta/);
+    assert.doesNotMatch(app.element(target).innerHTML, /example\/alpha/);
+  }
+});
+
+test("contributor reload preserves selections and drops identities absent from the new snapshot", async () => {
+  const data = contributorSnapshot(), app = await dashboard(data);
+  app.element('contributor').value = 'p3ck';
+  await app.reload();
+  assert.equal(app.element('contributor').value, 'p3ck');
+  app.state.next = async () => snapshot();
+  await app.reload();
+  assert.equal(app.element('contributor').value, '');
+  assert.equal(app.element('contributor').innerHTML, '<option value="">All contributors</option>');
+});
+
+test("unassigned contributors stay distinct from unavailable older snapshots", async () => {
+  const app = await dashboard(contributorSnapshot());
+  app.element('contributor').value = '__unassigned__';
+  vm.runInContext('render()', app.context);
+  assert.match(app.element('repo-list').innerHTML, /example\/unassigned/);
+  assert.doesNotMatch(app.element('repo-list').innerHTML, /example\/alpha|example\/beta/);
+  app.context.repo = {main_contributors: {status: 'assigned', people: [{name: 'Ron Gershburg', login: 'ronger4', role: 'leader', url:'https://github.com/ronger4'}]}};
+  const markup = vm.runInContext('mainContributors(repo)', app.context);
+  assert.match(markup, /Main Contributors/);
+  assert.match(markup, /Leader.*Ron Gershburg/);
+  assert.match(markup, /Backup.*Not assigned/);
+  assert.match(vm.runInContext('mainContributors({})', app.context), /not available in this snapshot/);
+});
+
+test("contributor names and profile URLs are rendered safely", async () => {
+  const data = contributorSnapshot();
+  data.repositories[0].main_contributors.people[0].name = '<img src=x onerror=alert(1)>';
+  data.repositories[0].main_contributors.people[0].url = 'https://example.com/steal';
+  const app = await dashboard(data);
+  assert.doesNotMatch(app.element('contributor').innerHTML, /<img/);
+  app.context.repo = data.repositories[0];
+  const markup = vm.runInContext('mainContributors(repo)', app.context);
+  assert.match(markup, /&lt;img/);
+  assert.doesNotMatch(markup, /href="https:\/\/example.com/);
+  assert.match(markup, /href="#"/);
 });
 
 test("team Markdown exports every repository and requirement independently of filters", async () => {

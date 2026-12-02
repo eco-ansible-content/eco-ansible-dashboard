@@ -6,6 +6,11 @@ const rank = {error: 0, failing: 1, unknown: 2, running: 3, no_ci: 4, passing: 5
 const view = {snapshot: null, mode: "repositories", loading: false, lastFetchFailed: false};
 view.layout = "list";
 try { if (localStorage.getItem("eco-layout") === "tiles") view.layout = "tiles"; } catch {}
+view.me = "";
+try {
+  const saved = localStorage.getItem("eco-person");
+  if (typeof saved === "string" && /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(saved)) view.me = saved.toLowerCase();
+} catch {}
 const byId = id => document.getElementById(id);
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[char]));
 
@@ -54,6 +59,77 @@ function coreCell(repo) {
   const testing = tested.length ? link(core.tested_sources?.[0], short, "", tested.join(", ")) : '<span class="no-value">Not declared</span>';
   return `<dl class="core-versions"><div><dt>Supported</dt><dd>${support}</dd></div><div><dt>CI tested</dt><dd>${testing}</dd></div></dl>`;
 }
+function contributorPeople(repo) {
+  return Array.isArray(repo.main_contributors?.people) ? repo.main_contributors.people : [];
+}
+function contributorSearchText(repo) {
+  return contributorPeople(repo).map(person => `${person.name} ${person.login}`).join(" ");
+}
+function availableContributors() {
+  return new Map((view.snapshot?.repositories || []).flatMap(contributorPeople).map(person => [person.login.toLowerCase(), person.name]));
+}
+function updateForMe() {
+  const people = availableContributors(), known = people.has(view.me), button = byId("for-me");
+  const active = known && byId("contributor").value === view.me;
+  button.disabled = people.size === 0;
+  button.textContent = known ? `For me: ${people.get(view.me)}` : "For me";
+  button.setAttribute("aria-pressed", String(active));
+  button.setAttribute("aria-expanded", String(!byId("for-me-picker").hidden));
+  byId("change-my-name").hidden = !known || !byId("for-me-picker").hidden;
+  byId("for-me-controls").hidden = view.mode === "issues";
+  if (view.mode === "issues") closeNamePicker(false);
+}
+function closeNamePicker(restoreFocus = true) {
+  byId("for-me-picker").hidden = true;
+  byId("for-me").setAttribute("aria-expanded", "false");
+  byId("change-my-name").hidden = !availableContributors().has(view.me);
+  if (restoreFocus) byId("for-me").focus();
+}
+function openNamePicker() {
+  if (!availableContributors().size) return;
+  byId("remembered-name").value = availableContributors().has(view.me) ? view.me : "";
+  byId("for-me-picker").hidden = false;
+  byId("change-my-name").hidden = true;
+  byId("for-me").setAttribute("aria-expanded", "true");
+  byId("for-me-feedback").hidden = true;
+  byId("remembered-name").focus();
+}
+function toggleForMe() {
+  if (!byId("for-me-picker").hidden) { closeNamePicker(); return; }
+  if (!availableContributors().has(view.me)) { openNamePicker(); return; }
+  byId("contributor").value = byId("contributor").value === view.me ? "" : view.me;
+  closeNamePicker(false);
+  byId("for-me-feedback").hidden = true;
+  render();
+}
+function rememberMyName(event) {
+  event.preventDefault();
+  const chosen = byId("remembered-name").value;
+  if (!availableContributors().has(chosen)) return;
+  view.me = chosen;
+  let saved = true;
+  try { localStorage.setItem("eco-person", chosen); } catch { saved = false; }
+  byId("contributor").value = chosen;
+  closeNamePicker();
+  render();
+  byId("for-me-feedback").textContent = saved ? "Name remembered in this browser." : "Your name is remembered for this visit only; browser storage is unavailable.";
+  byId("for-me-feedback").hidden = false;
+}
+function matchesContributor(repo) {
+  const selected = byId("contributor").value;
+  if (!selected) return true;
+  if (selected === "__unassigned__") return repo.main_contributors?.status === "unassigned";
+  return contributorPeople(repo).some(person => person.login.toLowerCase() === selected);
+}
+function mainContributors(repo) {
+  const report = repo.main_contributors;
+  if (!report || report.status === "unavailable") return '<div class="main-contributors"><h3>Main Contributors</h3><p class="cell-note">Contributor assignments are not available in this snapshot.</p></div>';
+  const rows = ["leader", "backup"].map(role => {
+    const person = contributorPeople(repo).find(person => person.role === role);
+    return `<div><dt>${role === "leader" ? "Leader" : "Backup"}</dt><dd>${person ? `${link(person.url, person.name)}<span class="cell-note">@${escape(person.login)}</span>` : '<span class="no-value">Not assigned</span>'}</dd></div>`;
+  }).join("");
+  return `<div class="main-contributors"><h3>Main Contributors</h3><dl>${rows}</dl></div>`;
+}
 function repoRow(repo) {
   const ci = repo.ci || {state: "unknown", workflows: []}, core = repo.compatibility || {};
   const sha = repo.commit?.sha?.slice(0, 7) || "";
@@ -72,7 +148,7 @@ function repoRow(repo) {
     </div><details class="details"><summary>Repository details</summary><div class="detail-body">
       <section><h3>GitHub Actions · ${escape(repo.default_branch || "Unknown branch")}</h3><div class="workflow-list">${workflows || '<span class="no-value">No workflow results available.</span>'}</div></section>
       <section><h3>Ansible Core compatibility</h3><p>Supported: ${escape(core.supported || "Not declared")}</p><p>CI tested: ${escape((core.tested || []).join(", ") || "No explicit versions found in CI definitions")}</p><div class="sources">${core.supported_source ? link(core.supported_source, "Support metadata") : ""}${sources}</div><p>From the current default branch; configured test coverage does not imply passing runs.</p></section>
-      <section><h3>Recent activity</h3><p>${escape(repo.description || "No description provided.")}</p><p>${repo.commit ? link(repo.commit.url, sha) + " · " + escape(relative(repo.commit.date)) + " · " + escape(repo.commit.message) : "No commit available."}</p><p>${repo.open_issues == null ? "Open issue count unavailable" : link(repo.url + "/issues", `${repo.open_issues} open issues`)}${repo.release ? " · Released " + escape(relative(repo.release.published_at)) : ""}</p></section>
+      <section><h3>Recent activity</h3><p>${escape(repo.description || "No description provided.")}</p><p>${repo.commit ? link(repo.commit.url, sha) + " · " + escape(relative(repo.commit.date)) + " · " + escape(repo.commit.message) : "No commit available."}</p><p>${repo.open_issues == null ? "Open issue count unavailable" : link(repo.url + "/issues", `${repo.open_issues} open issues`)}${repo.release ? " · Released " + escape(relative(repo.release.published_at)) : ""}</p>${mainContributors(repo)}</section>
       ${notes.length ? `<ul class="detail-errors">${notes.map(note => `<li>${escape(note)}</li>`).join("")}</ul>` : ""}
     </div></details></article>`;
 }
@@ -106,8 +182,9 @@ function complianceRow(repo) {
 function renderCompliance(all, query, domain) {
   const status = byId("compliance-status").value;
   const rows = all.filter(repo => (!domain || repo.group === domain)
+    && matchesContributor(repo)
     && (status === "all" || complianceState(repo) === status)
-    && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description || ""} ${(repo.compliance?.checks || []).filter(check => check.status !== "pass").map(check => check.title).join(" ")}`.toLowerCase().includes(query));
+    && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description || ""} ${contributorSearchText(repo)} ${(repo.compliance?.checks || []).filter(check => check.status !== "pass").map(check => check.title).join(" ")}`.toLowerCase().includes(query));
   rows.sort((a,b) => {
     const sort = byId("sort").value;
     const order = {non_compliant: 0, unknown: 1, compliant: 2};
@@ -318,6 +395,7 @@ function updateFreshness() {
   byId("notice").innerHTML = messages.map(escape).join(" ") + (snapshotIsStale(snapshot) ? ` ${link(collectionWorkflowURL, "Open the collection workflow on GitHub")} and run it on main to request fresh data.` : "");
 }
 function render() {
+  updateForMe();
   updateLayout();
   const isIssues = view.mode === "issues", isCompliance = view.mode === "compliance";
   byId("repo-list").hidden = isIssues || isCompliance;
@@ -338,7 +416,7 @@ function render() {
   byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "New issues" : "Repository overview";
   const minimumCore = view.snapshot?.repositories.find(repo => repo.compliance?.minimum_core_version)?.compliance.minimum_core_version || "2.16";
   byId("minimum-core-floor").textContent = minimumCore;
-  byId("view-description").textContent = isCompliance ? `Central workflow adoption, integration tests, Dependabot, and declared Core support >= ${minimumCore}. PowerShell collections are exempt from units/Core coverage and SonarCloud.` : isIssues ? "Open issues created in the past seven days. Triage reasons are shown beside each issue." : "Ansible Core support and CI coverage reflect the current default branch.";
+  byId("view-description").textContent = isCompliance ? `Provider-specific CI checks and declared Core support >= ${minimumCore}. PowerShell collections are exempt from units/Core coverage and SonarCloud.` : isIssues ? "Open issues created in the past seven days. Contributor filters apply to each issue’s collection." : "Ansible Core support and CI coverage reflect the current default branch.";
   byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : "Health, compatibility, and new issues across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;
@@ -358,9 +436,10 @@ function render() {
   } else if (isIssues) {
     const label = byId("issue-label").value, triage = byId("triage").value;
     const issues = allIssues().filter(issue => (!domain || issue.repo.group === domain)
+      && matchesContributor(issue.repo)
       && (!label || issue.labels.some(value => value.toLowerCase() === label))
       && (triage === "all" || (triage === "needs" ? issue.needs_triage : !issue.needs_triage))
-      && `${issue.repo.full_name} ${issue.repo.display_name || ""} ${issue.repo.group} ${issue.title} ${issue.labels.join(" ")}`.toLowerCase().includes(query));
+      && `${issue.repo.full_name} ${issue.repo.display_name || ""} ${issue.repo.group} ${contributorSearchText(issue.repo)} ${issue.title} ${issue.labels.join(" ")}`.toLowerCase().includes(query));
     issues.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
     const loaded = all.filter(repo => repo.issue_activity).length;
     byId("issue-list").innerHTML = issues.length ? issues.map(issueRow).join("") : loaded ? empty(triage === "needs" ? "No new issues awaiting triage" : "No matching new issues", "Try another domain, label, search, or triage filter. This view includes open issues created in the past seven days.") : empty("Issue activity is not available yet", "Reload after the next successful collection to see new issues and triage signals.");
@@ -368,7 +447,8 @@ function render() {
   } else {
     const status = byId("status").value;
     const rows = all.filter(repo => (!domain || repo.group === domain)
-      && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description} ${(repo.topics || []).join(" ")}`.toLowerCase().includes(query)
+      && matchesContributor(repo)
+      && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description} ${contributorSearchText(repo)} ${(repo.topics || []).join(" ")}`.toLowerCase().includes(query)
       && (status === "all" || (status === "attention" ? attention(repo) : effectiveState(repo) === status)));
     rows.sort((a, b) => {
       const mode = byId("sort").value;
@@ -396,6 +476,15 @@ function populateFilters(snapshot) {
   const groups = [...new Set([...(snapshot.groups || []), ...snapshot.repositories.map(repo => repo.group || "Ungrouped")])];
   byId("domain").innerHTML = '<option value="">All domains</option>' + groups.map(group => `<option value="${escape(group)}">${escape(group)}</option>`).join("");
   byId("domain").value = groups.includes(currentDomain) ? currentDomain : "";
+  const selectedContributor = byId("contributor").value;
+  const people = new Map(snapshot.repositories.flatMap(contributorPeople).map(person => [person.login.toLowerCase(), person.name]));
+  const hasUnassigned = snapshot.repositories.some(repo => repo.main_contributors?.status === "unassigned");
+  byId("contributor").innerHTML = '<option value="">All contributors</option>' + [...people].sort((a,b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0])).map(([login,name]) => `<option value="${escape(login)}">${escape(name)}</option>`).join("") + (hasUnassigned ? '<option value="__unassigned__">Unassigned</option>' : "");
+  byId("contributor").value = people.has(selectedContributor) || selectedContributor === "__unassigned__" && hasUnassigned ? selectedContributor : "";
+  const draftPerson = byId("remembered-name").value;
+  byId("remembered-name").innerHTML = '<option value="">Choose your name</option>' + [...people].sort((a,b) => a[1].localeCompare(b[1])).map(([login,name]) => `<option value="${escape(login)}">${escape(name)}</option>`).join("");
+  byId("remembered-name").value = people.has(draftPerson) ? draftPerson : "";
+  if (!people.size) closeNamePicker(false);
   const issueLabels = new Map();
   for (const issue of allIssues()) for (const label of issue.labels) issueLabels.set(label.toLowerCase(), label);
   byId("issue-label").innerHTML = '<option value="">All labels</option>' + [...issueLabels].sort((a,b) => a[0].localeCompare(b[0])).map(([value,label]) => `<option value="${escape(value)}">${escape(label)}</option>`).join("");
@@ -622,7 +711,14 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", event => {
   document.documentElement.dataset.theme = event.matches ? "dark" : "light";
   updateThemeButton();
 });
-for (const id of ["search", "domain", "status", "sort", "triage", "issue-label", "compliance-status"]) byId(id).addEventListener(id === "search" ? "input" : "change", render);
+for (const id of ["search", "domain", "contributor", "status", "sort", "triage", "issue-label", "compliance-status"]) byId(id).addEventListener(id === "search" ? "input" : "change", render);
+byId("for-me").addEventListener("click", toggleForMe);
+byId("change-my-name").addEventListener("click", openNamePicker);
+byId("for-me-picker").addEventListener("submit", rememberMyName);
+byId("cancel-my-name").addEventListener("click", () => closeNamePicker());
+byId("for-me-controls").addEventListener("keydown", event => {
+  if (event.key === "Escape" && !byId("for-me-picker").hidden) { event.preventDefault(); closeNamePicker(); }
+});
 byId("reload").addEventListener("click", () => loadSnapshot(true));
 document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
   if (button.dataset.view === "issues") byId("triage").value = "all";

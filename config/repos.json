@@ -1,5 +1,6 @@
 {
   "title": "ECO Ansible",
+  "contributors_file": "contributors.json",
   "organizations": [],
   "repositories": [],
   "groups": {

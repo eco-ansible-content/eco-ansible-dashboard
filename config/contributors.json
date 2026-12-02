@@ -1,0 +1,139 @@
+{
+  "source": "Team leader/backup mapping supplied on 2026-12-01. MariaDB uses the MySQL assignment as confirmed by the user. WSL and validated content follow their matching domains. Identities verified from linked public collection commits.",
+  "people": {
+    "mikemorency": {
+      "name": "Mike Morency",
+      "evidence_url": "https://github.com/ansible-collections/vmware.vmware/commit/8d3c9605ea2b2c072a783c88af25aadcf7451d7a"
+    },
+    "p3ck": {
+      "name": "Bill Peck",
+      "evidence_url": "https://github.com/ansible-collections/azure/commit/2bd7de11020f564f53322ff5f7f76faa2d2492f1"
+    },
+    "thekad": {
+      "name": "Jorge Gallegos",
+      "evidence_url": "https://github.com/ansible-collections/google.cloud/commit/e3437043e0872dbfb9ac83d7169b933ebe049dd1"
+    },
+    "Yaish25491": {
+      "name": "Hen Yaish",
+      "evidence_url": "https://github.com/ansible-collections/microsoft.ad/commit/20eac2fdb2f50f8b0d35ab030d6f1db6f3ff93ad"
+    },
+    "shahargolshani": {
+      "name": "Shahar Golshani",
+      "evidence_url": "https://github.com/ansible-collections/microsoft.mecm/commit/1f239613befb396001a0a468bbbd5d0537cb3ba6"
+    },
+    "ronger4": {
+      "name": "Ron Gershburg",
+      "evidence_url": "https://github.com/ansible-collections/ansible.mysql/commit/3cacb2e5ed0fd2fd2b811b85b0252e52b00c9f5c"
+    }
+  },
+  "assignments": {
+    "ansible-collections/vmware.vmware": {
+      "leader": "mikemorency",
+      "backup": "p3ck"
+    },
+    "ansible-collections/vmware.vmware_rest": {
+      "leader": "mikemorency",
+      "backup": "p3ck"
+    },
+    "ansible-collections/ansible.proxmox": {
+      "leader": "shahargolshani",
+      "backup": "Yaish25491"
+    },
+    "CiscoDevNet/intersight-ansible": {
+      "leader": null,
+      "backup": null
+    },
+    "ansible-collections/ansible.windows": {
+      "leader": "Yaish25491",
+      "backup": "shahargolshani"
+    },
+    "ansible-collections/microsoft.ad": {
+      "leader": "ronger4",
+      "backup": null
+    },
+    "ansible-collections/microsoft.iis": {
+      "leader": null,
+      "backup": null
+    },
+    "ansible-collections/microsoft.mecm": {
+      "leader": "shahargolshani",
+      "backup": "mikemorency"
+    },
+    "ansible-collections/microsoft.scom": {
+      "leader": "shahargolshani",
+      "backup": "Yaish25491"
+    },
+    "ansible-collections/microsoft.scvmm": {
+      "leader": "Yaish25491",
+      "backup": null
+    },
+    "ansible-collections/microsoft.hyperv": {
+      "leader": "Yaish25491",
+      "backup": "mikemorency"
+    },
+    "ansible-collections/microsoft.wsl": {
+      "leader": "Yaish25491",
+      "backup": "shahargolshani"
+    },
+    "ansible-collections/splunk.es": {
+      "leader": "shahargolshani",
+      "backup": "ronger4"
+    },
+    "ansible-collections/splunk.enterprise": {
+      "leader": "shahargolshani",
+      "backup": "ronger4"
+    },
+    "ansible-collections/splunk.itsi": {
+      "leader": "shahargolshani",
+      "backup": "ronger4"
+    },
+    "ansible/splunk-eda-ta": {
+      "leader": "shahargolshani",
+      "backup": "ronger4"
+    },
+    "ansible-collections/servicenow.itsm": {
+      "leader": "mikemorency",
+      "backup": "Yaish25491"
+    },
+    "ansible-collections/azure": {
+      "leader": "p3ck",
+      "backup": "Yaish25491"
+    },
+    "ansible-collections/google.cloud": {
+      "leader": "thekad",
+      "backup": "p3ck"
+    },
+    "ansible-collections/ansible.oci": {
+      "leader": "ronger4",
+      "backup": "mikemorency"
+    },
+    "ansible-collections/ansible.mysql": {
+      "leader": "ronger4",
+      "backup": null
+    },
+    "ansible-collections/ansible.mariadb": {
+      "leader": "ronger4",
+      "backup": null
+    },
+    "redhat-cop/infra.windows_ops": {
+      "leader": "Yaish25491",
+      "backup": "shahargolshani"
+    },
+    "redhat-cop/infra.mecm_ops": {
+      "leader": "shahargolshani",
+      "backup": "mikemorency"
+    },
+    "redhat-cop/cloud.vmware_ops": {
+      "leader": "mikemorency",
+      "backup": "p3ck"
+    },
+    "redhat-cop/cloud.azure_ops": {
+      "leader": "p3ck",
+      "backup": "Yaish25491"
+    },
+    "redhat-cop/cloud.gcp_ops": {
+      "leader": "thekad",
+      "backup": "p3ck"
+    }
+  }
+}
