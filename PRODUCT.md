@@ -30,7 +30,7 @@ config/repos.json, the collector and tests, public GitHub metadata, and the curr
 
 ## Repository layouts
 
-The user requested an optional, persistent List/Tiles toggle beside the theme switch. Tiles retain category grouping and all repository information, use Red Hat card styling, and adapt to phone, tablet, desktop, and ultrawide space. List remains the default. Preview this change locally before pushing.
+The user requested an optional, persistent List/Tiles toggle beside the theme switch. Tiles retain category grouping and all repository information, use Red Hat card styling, and adapt to phone, tablet, desktop, and ultrawide space. List remains the default. Repositories and Compliance share one saved layout; the header toggle is available in both views and changes them together. Compliance tiles retain domain grouping, semantic compliance badges, standards met, missing/unverified requirements, and View report. New issues stays a list. Preview this change locally before pushing.
 
 ## Main contributors and filtering
 

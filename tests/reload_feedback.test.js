@@ -341,7 +341,8 @@ test("compliance has its own grouped view, summary counts, and status filter", a
   app.element("compliance-tab").listeners.get("click")();
   assert.equal(app.element("compliance-list").hidden, false);
   assert.equal(app.element("repo-list").hidden, true);
-  assert.equal(app.element("layout-toggle").hidden, true);
+  assert.equal(app.element("layout-toggle").hidden, false);
+  assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
   assert.equal(app.element("compliance-passed").textContent, 1);
   assert.equal(app.element("compliance-failed").textContent, 1);
   assert.equal(app.element("compliance-unknown").textContent, 1);
@@ -354,6 +355,39 @@ test("compliance has its own grouped view, summary counts, and status filter", a
   app.element("repositories-tab").listeners.get("click")();
   assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
   assert.equal(app.element("compliance-list").hidden, true);
+});
+
+test("Compliance and Repositories share layout changes while preserving filters and reports", async () => {
+  const app = await dashboard(contributorSnapshot(), {storedPerson:'p3ck'});
+  app.element('for-me').listeners.get('click')();
+  vm.runInContext('setView("compliance")', app.context);
+  app.element('compliance-status').value = 'non_compliant';
+  app.element('compliance-status').listeners.get('change')();
+  const markup = app.element('compliance-list').innerHTML;
+  app.clickLayout();
+  assert.equal(app.context.document.documentElement.dataset.layout, 'tiles');
+  assert.equal(app.storage.get('eco-layout'), 'tiles');
+  assert.equal(app.element('layout-toggle').attributes.get('aria-pressed'), 'true');
+  assert.equal(app.element('compliance-list').innerHTML, markup);
+  assert.match(markup, /repo-grid compliance-grid/);
+  assert.match(markup, /data-compliance-report=/);
+  assert.equal(app.element('contributor').value, 'p3ck');
+  assert.equal(app.element('compliance-status').value, 'non_compliant');
+  vm.runInContext('setView("repositories")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.layout, 'tiles');
+  assert.equal(app.element('layout-toggle').hidden, false);
+  app.clickLayout();
+  vm.runInContext('setView("compliance")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.layout, 'list');
+  assert.equal(app.element('layout-toggle').attributes.get('aria-pressed'), 'false');
+  app.clickLayout();
+  vm.runInContext('setView("issues")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.layout, 'list');
+  assert.equal(app.element('layout-toggle').hidden, true);
+  vm.runInContext('setView("compliance")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.layout, 'tiles');
+  assert.equal(app.element('layout-toggle').hidden, false);
+  assert.equal(app.element('details-display').hidden, true);
 });
 
 test("older snapshots show unverified compliance instead of green or missing checks", async () => {

@@ -184,7 +184,7 @@ Reference guidance: [font family](https://ux.redhat.com/foundations/typography/f
 
 ### Repository layouts
 
-Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. The layout control applies to the Repositories view.
+Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. Repositories and Compliance share the same saved layout: changing it in either view updates both. Compliance tiles retain each domain, compliance badge, standards met, missing or unverified requirements, and View report. New issues keeps its list layout.
 
 In Tiles, choose Floating window or In-tile panel for repository details. Both use a viewport-bounded 3:4 frame, Actions/Core/Activity tabs, and internal scrolling. Direct links can select a presentation with `?details=floating` or `?details=inline`.
 

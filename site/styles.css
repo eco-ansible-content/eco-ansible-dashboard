@@ -436,3 +436,17 @@ html:has(.repository-dialog[open]) { overflow: hidden; }
   .compliance-footer > a { grid-column: 1 / -1; }
   .compliance-footer-actions { grid-column: 1 / -1; justify-self: end; }
 }
+
+/* Compliance shares the saved layout and responsive domain grid. */
+:root[data-layout="tiles"] .compliance-columns { display: none; }
+:root[data-layout="tiles"] .compliance-grid { align-items: stretch; }
+:root[data-layout="tiles"] .compliance-row { display: flex; flex-direction: column; align-items: stretch; gap: 16px; min-width: 0; padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--rh-border-radius-default); }
+:root[data-layout="tiles"] .compliance-identity { min-width: 0; }
+:root[data-layout="tiles"] .compliance-progress { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+:root[data-layout="tiles"] .compliance-mobile-label { display: block; font-size: 14px; font-weight: 500; color: var(--muted); }
+:root[data-layout="tiles"] .compliance-gaps { flex: 1; }
+:root[data-layout="tiles"] .compliance-gaps .compliance-mobile-label { margin-bottom: 4px; }
+:root[data-layout="tiles"] .compliance-row > button { align-self: flex-start; margin-top: auto; }
+@media (max-width: 600px) {
+  :root[data-layout="tiles"] .compliance-row { padding: 20px; }
+}

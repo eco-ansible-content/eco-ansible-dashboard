@@ -224,7 +224,7 @@ The view switcher is a navigation region containing native pressed-state buttons
 
 ### Cards / Containers
 
-The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout.
+The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout. Compliance shares the same saved List/Tiles setting and responsive domain grid. Its tiles use neutral one-pixel borders, the existing green/red/unknown badges, standards met and missing/unverified labels, and a bottom-aligned View report action. New issues remains a list.
 
 ### Chips / Labels
 
