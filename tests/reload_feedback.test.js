@@ -341,7 +341,8 @@ test("compliance has its own grouped view, summary counts, and status filter", a
   app.element("compliance-tab").listeners.get("click")();
   assert.equal(app.element("compliance-list").hidden, false);
   assert.equal(app.element("repo-list").hidden, true);
-  assert.equal(app.element("layout-toggle").hidden, true);
+  assert.equal(app.element("layout-toggle").hidden, false);
+  assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
   assert.equal(app.element("compliance-passed").textContent, 1);
   assert.equal(app.element("compliance-failed").textContent, 1);
   assert.equal(app.element("compliance-unknown").textContent, 1);
@@ -354,6 +355,39 @@ test("compliance has its own grouped view, summary counts, and status filter", a
   app.element("repositories-tab").listeners.get("click")();
   assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
   assert.equal(app.element("compliance-list").hidden, true);
+});
+
+test("Compliance and Repositories share layout changes while preserving filters and reports", async () => {
+  const app = await dashboard(contributorSnapshot(), {storedPerson:'p3ck'});
+  app.element('for-me').listeners.get('click')();
+  vm.runInContext('setView("compliance")', app.context);
+  app.element('compliance-status').value = 'non_compliant';
+  app.element('compliance-status').listeners.get('change')();
+  const markup = app.element('compliance-list').innerHTML;
+  app.clickLayout();
+  assert.equal(app.context.document.documentElement.dataset.layout, 'tiles');
+  assert.equal(app.storage.get('eco-layout'), 'tiles');
+  assert.equal(app.element('layout-toggle').attributes.get('aria-pressed'), 'true');
+  assert.equal(app.element('compliance-list').innerHTML, markup);
+  assert.match(markup, /repo-grid compliance-grid/);
+  assert.match(markup, /data-compliance-report=/);
+  assert.equal(app.element('contributor').value, 'p3ck');
+  assert.equal(app.element('compliance-status').value, 'non_compliant');
+  vm.runInContext('setView("repositories")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.layout, 'tiles');
+  assert.equal(app.element('layout-toggle').hidden, false);
+  app.clickLayout();
+  vm.runInContext('setView("compliance")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.layout, 'list');
+  assert.equal(app.element('layout-toggle').attributes.get('aria-pressed'), 'false');
+  app.clickLayout();
+  vm.runInContext('setView("issues")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.layout, 'list');
+  assert.equal(app.element('layout-toggle').hidden, true);
+  vm.runInContext('setView("compliance")', app.context);
+  assert.equal(app.context.document.documentElement.dataset.layout, 'tiles');
+  assert.equal(app.element('layout-toggle').hidden, false);
+  assert.equal(app.element('details-display').hidden, true);
 });
 
 test("older snapshots show unverified compliance instead of green or missing checks", async () => {
@@ -471,7 +505,8 @@ test("For me asks for a name once then toggles leader and backup assignments in 
   assert.equal(app.element('for-me').attributes.get('aria-expanded'), 'true');
   chooseMyName(app, 'p3ck');
   assert.equal(app.storage.get('eco-person'), 'p3ck');
-  assert.equal(app.element('for-me').textContent, 'For me: Bill Peck');
+  assert.equal(app.element('for-me').textContent, 'My Repos');
+  assert.match(app.element('for-me').attributes.get('title'), /Bill Peck/);
   assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'true');
   assert.equal(app.element('shown-count').textContent, 'Showing 2 of 3 repositories');
   assert.equal(app.element('for-me-picker').hidden, true);
@@ -482,6 +517,8 @@ test("For me asks for a name once then toggles leader and backup assignments in 
   app.element('for-me').listeners.get('click')();
   assert.equal(app.element('contributor').value, '');
   assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'false');
+  assert.equal(app.element('for-me').textContent, 'All Repos');
+  assert.match(app.element('for-me').attributes.get('title'), /Bill Peck/);
   assert.equal(app.element('shown-count').textContent, 'Showing 3 of 3 repositories');
   app.element('for-me').listeners.get('click')();
   assert.equal(app.element('contributor').value, 'p3ck');
@@ -490,7 +527,7 @@ test("For me asks for a name once then toggles leader and backup assignments in 
 
 test("a remembered identity survives a page load without automatically filtering the new visit", async () => {
   const app = await dashboard(contributorSnapshot(), {storedPerson: 'Yaish25491'});
-  assert.equal(app.element('for-me').textContent, 'For me: Hen Yaish');
+  assert.equal(app.element('for-me').textContent, 'All Repos');
   assert.equal(app.element('contributor').value, '');
   assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'false');
   app.element('for-me').listeners.get('click')();
@@ -532,11 +569,11 @@ test("changing or cancelling a remembered name does not leave stale contributor 
   app.element('change-my-name').listeners.get('click')();
   chooseMyName(app, 'ronger4');
   assert.equal(app.storage.get('eco-person'), 'ronger4');
-  assert.equal(app.element('for-me').textContent, 'For me: Ron Gershburg');
+  assert.equal(app.element('for-me').textContent, 'My Repos');
   assert.equal(app.element('contributor').value, 'ronger4');
   assert.equal(app.element('shown-count').textContent, 'Showing 1 of 3 repositories');
   app.element('change-my-name').listeners.get('click')();
-  app.element('for-me-controls').listeners.get('keydown')({key:'Escape',preventDefault() {}});
+  app.element('for-me-picker').listeners.get('keydown')({key:'Escape',preventDefault() {}});
   assert.equal(app.element('for-me-picker').hidden, true);
   assert.equal(app.element('for-me').focused, true);
 });
@@ -554,7 +591,7 @@ test("For me continues to work for this visit if browser storage is blocked", as
 test("invalid or removed saved identities never become active personal filters", async () => {
   for (const storedPerson of ['<script>', '__unassigned__', 'removed-user']) {
     const app = await dashboard(contributorSnapshot(), {storedPerson});
-    assert.equal(app.element('for-me').textContent, 'For me');
+    assert.equal(app.element('for-me').textContent, 'All Repos');
     assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'false');
     app.element('for-me').listeners.get('click')();
     chooseMyName(app, 'not-in-the-team');

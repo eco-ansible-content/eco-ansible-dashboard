@@ -26,18 +26,20 @@ class ContributorTests(unittest.TestCase):
                 self.assertEqual(person["url"], "https://github.com/" + person["login"])
                 self.assertIn("/commit/", person["identity_evidence"])
 
-    def test_iis_stays_unassigned_and_ad_does_not_gain_a_historical_backup(self):
+    def test_iis_has_hen_as_leader_and_missing_backups_stay_explicit(self):
         report = collection_contributors("ansible-collections/microsoft.iis", self.config)
-        self.assertEqual(report["status"], "unassigned")
-        self.assertEqual(report["people"], [])
-        self.assertEqual(report["unassigned_roles"], ["leader", "backup"])
+        self.assertEqual(report["status"], "assigned")
+        self.assertEqual([p["login"] for p in report["people"]], ["Yaish25491"])
+        self.assertEqual(report["unassigned_roles"], ["backup"])
+        report = collection_contributors("ansible-collections/microsoft.wsl", self.config)
+        self.assertEqual([p["login"] for p in report["people"]], ["mikemorency"])
+        self.assertEqual(report["unassigned_roles"], ["backup"])
         report = collection_contributors("ansible-collections/microsoft.ad", self.config)
         self.assertEqual([p["login"] for p in report["people"]], ["ronger4"])
         self.assertEqual(report["unassigned_roles"], ["backup"])
 
-    def test_mariadb_wsl_and_validated_content_follow_confirmed_domains(self):
+    def test_mariadb_and_validated_content_follow_confirmed_domains(self):
         pairs = [("ansible-collections/ansible.mysql", "ansible-collections/ansible.mariadb"),
-                 ("ansible-collections/ansible.windows", "ansible-collections/microsoft.wsl"),
                  ("ansible-collections/microsoft.mecm", "redhat-cop/infra.mecm_ops"),
                  ("ansible-collections/google.cloud", "redhat-cop/cloud.gcp_ops")]
         for left, right in pairs:

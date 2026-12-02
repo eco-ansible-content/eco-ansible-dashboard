@@ -72,17 +72,18 @@ function updateForMe() {
   const people = availableContributors(), known = people.has(view.me), button = byId("for-me");
   const active = known && byId("contributor").value === view.me;
   button.disabled = people.size === 0;
-  button.textContent = known ? `For me: ${people.get(view.me)}` : "For me";
+  button.textContent = active ? "My Repos" : "All Repos";
+  button.setAttribute("title", known ? `${people.get(view.me)} — ${active ? "show all repositories" : "show my repositories"}` : "Choose your name to show your repositories");
   button.setAttribute("aria-pressed", String(active));
   button.setAttribute("aria-expanded", String(!byId("for-me-picker").hidden));
-  byId("change-my-name").hidden = !known || !byId("for-me-picker").hidden;
+  byId("change-my-name").hidden = view.mode === "issues" || !known || !byId("for-me-picker").hidden;
   byId("for-me-controls").hidden = view.mode === "issues";
-  if (view.mode === "issues") closeNamePicker(false);
+  if (view.mode === "issues") { closeNamePicker(false); byId("for-me-feedback").hidden = true; }
 }
 function closeNamePicker(restoreFocus = true) {
   byId("for-me-picker").hidden = true;
   byId("for-me").setAttribute("aria-expanded", "false");
-  byId("change-my-name").hidden = !availableContributors().has(view.me);
+  byId("change-my-name").hidden = view.mode === "issues" || !availableContributors().has(view.me);
   if (restoreFocus) byId("for-me").focus();
 }
 function openNamePicker() {
@@ -173,7 +174,7 @@ function complianceRow(repo) {
   const gaps = checks.filter(check => check.status === "fail"), unknown = checks.filter(check => check.status === "unknown");
   const missing = gaps.length || unknown.length ? [...gaps.map(check => check.title), ...unknown.map(check => `${check.title} (not verified)`)].join(" · ")
     : report ? "All applicable standards met" : "Collect a new snapshot to evaluate this repository";
-  return `<article class="compliance-row"><div><h3 class="repo-title">${link(repo.url, repo.display_name || repo.name, "repo-name")}</h3><div class="repo-owner">${escape(repo.full_name.split("/")[0])}</div>${report?.providers?.length ? `<div class="repo-owner">${escape(report.providers.map(provider => provider.name).join(" · "))}</div>` : ""}</div>
+  return `<article class="compliance-row"><div class="compliance-identity"><h3 class="repo-title">${link(repo.url, repo.display_name || repo.name, "repo-name")}</h3><div class="repo-owner">${escape(repo.full_name.split("/")[0])}</div>${report?.providers?.length ? `<div class="repo-owner">${escape(report.providers.map(provider => provider.name).join(" · "))}</div>` : ""}</div>
     <div class="compliance-result">${complianceBadge(complianceState(repo))}</div>
     <div class="compliance-progress"><span class="compliance-mobile-label">Standards met</span>${report ? `${passed} of ${applicable.length}` : "—"}${checks.length > applicable.length ? `<span class="cell-note">${checks.length - applicable.length} exempt</span>` : ""}</div>
     <div class="compliance-gaps"><span class="compliance-mobile-label">Missing or unverified</span>${escape(missing)}</div>
@@ -197,7 +198,7 @@ function renderCompliance(all, query, domain) {
   const headings = '<div class="compliance-columns" aria-hidden="true"><span>Repository</span><span>Compliance</span><span>Standards met</span><span>Missing or unverified</span><span>Report</span></div>';
   byId("compliance-list").innerHTML = rows.length ? headings + groups.map(group => {
     const members = rows.filter(repo => (repo.group || "Ungrouped") === group);
-    return members.length ? `<section class="domain-group" aria-label="${escape(group)} compliance"><div class="domain-heading"><h2>${escape(group)}</h2><span>${members.length} ${members.length === 1 ? "repository" : "repositories"}</span></div>${members.map(complianceRow).join("")}</section>` : "";
+    return members.length ? `<section class="domain-group" aria-label="${escape(group)} compliance"><div class="domain-heading"><h2>${escape(group)}</h2><span>${members.length} ${members.length === 1 ? "repository" : "repositories"}</span></div><div class="repo-grid compliance-grid">${members.map(complianceRow).join("")}</div></section>` : "";
   }).join("") : empty("No matching repositories", "Try another search, domain, or compliance status filter.");
   byId("shown-count").textContent = `Showing ${rows.length} of ${all.length} repositories`;
 }
@@ -670,8 +671,8 @@ byId("repository-dialog").addEventListener("click", event => {
 });
 
 function updateLayout() {
-  const tiles = view.layout === "tiles", isIssues = view.mode !== "repositories";
-  if ((!tiles || isIssues) && detailsTrigger) closeRepositoryDetails(false, !tiles && !isIssues);
+  const tiles = view.layout === "tiles", isIssues = view.mode === "issues", isRepositories = view.mode === "repositories";
+  if ((!tiles || !isRepositories) && detailsTrigger) closeRepositoryDetails(false, !tiles && isRepositories);
   updateDetailsDisplay();
   document.documentElement.dataset.layout = isIssues ? "list" : view.layout;
   const button = byId("layout-toggle");
@@ -682,7 +683,7 @@ function updateLayout() {
     ? '<path d="M6 4h8M6 8h8M6 12h8M2 4h.1M2 8h.1M2 12h.1"/>'
     : '<rect x="1.5" y="1.5" width="5" height="5"/><rect x="9.5" y="1.5" width="5" height="5"/><rect x="1.5" y="9.5" width="5" height="5"/><rect x="9.5" y="9.5" width="5" height="5"/>';
   button.innerHTML = `<svg class="layout-icon" viewBox="0 0 16 16" aria-hidden="true">${icon}</svg><span>${tiles ? "List" : "Tiles"}</span>`;
-  if (tiles && !isIssues && !detailsTrigger) {
+  if (tiles && isRepositories && !detailsTrigger) {
     const nativeOpen = [...document.querySelectorAll(".repo-row > .details[open]")].filter(details => !details.querySelector(".inline-details-sheet"));
     const summary = nativeOpen[0]?.querySelector("summary");
     nativeOpen.forEach(details => { details.open = false; });
@@ -716,7 +717,7 @@ byId("for-me").addEventListener("click", toggleForMe);
 byId("change-my-name").addEventListener("click", openNamePicker);
 byId("for-me-picker").addEventListener("submit", rememberMyName);
 byId("cancel-my-name").addEventListener("click", () => closeNamePicker());
-byId("for-me-controls").addEventListener("keydown", event => {
+for (const id of ["for-me-controls", "for-me-picker"]) byId(id).addEventListener("keydown", event => {
   if (event.key === "Escape" && !byId("for-me-picker").hidden) { event.preventDefault(); closeNamePicker(); }
 });
 byId("reload").addEventListener("click", () => loadSnapshot(true));

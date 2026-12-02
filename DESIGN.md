@@ -224,7 +224,7 @@ The view switcher is a navigation region containing native pressed-state buttons
 
 ### Cards / Containers
 
-The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout.
+The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout. Compliance shares the same saved List/Tiles setting and responsive domain grid. Its tiles use neutral one-pixel borders, the existing green/red/unknown badges, standards met and missing/unverified labels, and a bottom-aligned View report action. New issues remains a list.
 
 ### Chips / Labels
 
@@ -240,7 +240,7 @@ Native disclosure summaries use blue text and an underline on hover; expansion r
 
 Main Contributors appears within the Activity section of repository details. Two compact definition-list rows identify Leader and Backup, with blue profile-name links, secondary GitHub logins, and explicit Not assigned values. The contributor selector uses the existing native select treatment and filters by either role across all dashboard views. Avoid avatars or extra badges; the names and roles carry the information.
 
-For me is a compact quick action above the filter toolbar in Repositories and Compliance. It uses the native neutral button style; the active state adds the interactive text/border color and raised surface, with aria-pressed exposing its state. A saved name appears in the button, with a secondary Change name action. The inline chooser uses a labeled native select and explicit Remember & filter / Cancel actions, wraps on phones and closes with Escape. Do not introduce an authentication modal or a separate visual identity for this browser preference.
+My Repos / All Repos is a compact header toggle beside the layout and theme controls in Repositories and Compliance. The label shows the current personal-filter state, with aria-pressed exposing it. It uses the masthead neutral button style; the active state uses the masthead light blue text/border and raised dark surface in both themes. A saved name appears in the tooltip, with a secondary Change name action. The inline chooser uses a labeled native select and explicit Remember & filter / Cancel actions, wraps on phones and closes with Escape. Do not introduce an authentication modal or a separate visual identity for this browser preference.
 
 ## Do's and Don'ts
 
