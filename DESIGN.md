@@ -202,7 +202,7 @@ The dashboard has no box shadows. Depth comes from the black masthead, page-vers
 
 ## Shapes
 
-Action buttons and issue-label controls use the subtly softened default radius. Workspace panels, view controls, and filter inputs/selects are square. The view's selected underline is (4px); structural borders and dividers are (1px). Preserve this distinction between controls and information containers.
+Action buttons and issue labels use the subtly softened default radius. Workspace panels, view controls, and filter inputs/selects are square. The view's selected underline is (4px); structural borders and dividers are (1px). Preserve this distinction between controls and information containers.
 
 ## Components
 
@@ -224,11 +224,11 @@ The view switcher is a navigation region containing native pressed-state buttons
 
 ### Cards / Containers
 
-The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout. Compliance shares the same saved List/Tiles setting and responsive domain grid. Its tiles use neutral one-pixel borders, the existing green/red/unknown badges, standards met and missing/unverified labels, and a bottom-aligned View report action. New issues remains a list.
+The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout. Compliance shares the same saved List/Tiles setting and responsive domain grid. Its tiles use neutral one-pixel borders, the existing green/red/unknown badges, standards met and missing/unverified labels, and a bottom-aligned View report action. Needs triage remains a list, grouped under raised per-repository headings.
 
 ### Chips / Labels
 
-Issue labels are native filter buttons with raised neutral fill, a subtle outline, regular Text, and the default radius. Desktop minimum height is (34px); at the small breakpoint it becomes (44px). Clicking a label applies the corresponding issue-label filter.
+Issue labels are non-interactive tags with raised neutral fill, a subtle outline, regular Text, and the default radius, at a (30px) minimum height. Each repository heading in Needs triage uses the raised neutral surface and shows the repository link, full name, domain, leader/backup, a warning-colored flagged count and a GitHub link to unassigned issues. The Needs triage summary reports total open issues, total open pull requests, issues needing triage (warning color) and repositories with issues to triage.
 
 ### Status labels
 
@@ -260,9 +260,9 @@ My Repos / All Repos is a compact header toggle beside the layout and theme cont
 
 ### Optional repository tile layout
 
-A native layout toggle sits next to the theme button. Its icon and visible List/Tiles label name the next layout, and its accessible name makes that action explicit. The chosen layout persists in `eco-layout`; a new visitor starts in List. The toggle applies to repository browsing and is hidden in the New issues view.
+A native layout toggle sits next to the theme button. Its icon and visible List/Tiles label name the next layout, and its accessible name makes that action explicit. The chosen layout persists in `eco-layout`; a new visitor starts in List. The toggle applies to repository browsing and is hidden in the Needs triage view.
 
-Tiles use all available window width, with category groups kept in the original reading order. Each category has an auto-fill grid with a 340px target minimum that can shrink to the available width. Empty grid tracks prevent a single result from stretching across an ultrawide monitor. Cards retain Actions, Core support and coverage, recent/total issues, PRs, releases, and source disclosures. Card-level selectors override the list's viewport rules so field labels remain visible at every card width. The details display selector offers a 3:4 floating dialog and a 3:4 in-tile replacement, with section tabs and internal scrolling. Only explicit links and disclosures are interactive; the whole card is not clickable.
+Tiles use all available window width, with category groups kept in the original reading order. Each category has an auto-fill grid with a 340px target minimum that can shrink to the available width. Empty grid tracks prevent a single result from stretching across an ultrawide monitor. Cards retain Actions, Core support and coverage, needs-triage/total issues, PRs, releases, and source disclosures. Card-level selectors override the list's viewport rules so field labels remain visible at every card width. The details display selector offers a 3:4 floating dialog and a 3:4 in-tile replacement, with section tabs and internal scrolling. Only explicit links and disclosures are interactive; the whole card is not clickable.
 
 Card surfaces, border tokens, 3px radius, 24px insets and responsive grids follow [RHDS Card](https://ux.redhat.com/elements/card/style/) and its [grid example](https://ux.redhat.com/elements/card/demos/#grid), using the existing native implementation and Darker palette.
 
