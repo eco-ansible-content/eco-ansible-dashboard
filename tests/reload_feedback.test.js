@@ -64,7 +64,7 @@ test("reload confirms when the published snapshot has not changed", async () => 
 
 function detailedReportRepo() {
   return {name: "collection", full_name: "example/collection", url: "https://github.com/example/collection", group: "Windows", default_branch: "trunk", errors: ["Partial metadata"], compliance: {
-    state: "non_compliant", profile: "powershell", commit_sha: "abc123", basis: "default_branch_configuration", discovery_complete: true,
+    state: "non_compliant", profile: "powershell", tier: 2, tier_label: "Tier 2 · PowerShell collection", collection_kind: "powershell", owned: true, commit_sha: "abc123", basis: "default_branch_configuration", discovery_complete: true,
     required_core_versions: ["2.20"], missing_versions: ["2.20"], integration_modes: ["windows-integration"],
     providers: [{name: "Azure Pipelines", notes: ["Provider warning"], sources: [{label: "Pipeline root", url: "https://github.com/example/collection/blob/abc123/azure.yml"}]}],
     standards_workflows: [{workflow: "certification.yml", ref: "a".repeat(40), status: "verified", sha_pinned: true, caller_url: "https://github.com/example/collection/blob/abc123/cert.yml", url: "https://github.com/eco-ansible-content/collections-standards/blob/pin/.github/workflows/certification.yml"}],
@@ -401,6 +401,85 @@ test("older snapshots show unverified compliance instead of green or missing che
   assert.match(app.element("compliance-list").innerHTML, /Collect a new snapshot/);
 });
 
+function tierRepo(tier, state, checks) {
+  const labels = {1: "Tier 1 · Python collection", 2: "Tier 2 · Validated content", 3: "Tier 3 · Owned by another team"};
+  return {name: "repo" + tier, full_name: "example/repo" + tier, url: "https://github.com/example/repo" + tier, group: "Cloud",
+    compliance: {state, tier, tier_label: labels[tier], checks}};
+}
+function tierSnapshot() {
+  const data = snapshot();
+  data.groups = ["Cloud"];
+  data.repositories = [
+    tierRepo(1, "non_compliant", [{title: "Collection certification", standard: "S1", level: "required", status: "fail", observed: "Missing"}]),
+    tierRepo(2, "compliant", [{title: "Collection certification", standard: "S1", level: "required", status: "pass", observed: "Shared"}, {title: "Unit tests", standard: "S1", level: "not_applicable", status: "not_applicable", observed: "Exempt"}]),
+    tierRepo(3, "compliant", [
+      {title: "Collection certification", standard: "S1", level: "required", status: "pass", observed: "Partner certification checker"},
+      {title: "Changelog fragment check", standard: "S1", level: "recommended", status: "pass", observed: "Shared"},
+      {title: "Documentation lint", standard: "S1", level: "recommended", status: "recommended", observed: "Recommended for tier 3; not required.", remediation: "Recommended: call docs-lint.yml", remediation_plan: {file: ".github/workflows/docs-lint.yml", steps: ["Add the shared docs-lint caller"]}},
+      {title: "Unit-test Ansible Core versions", standard: "S1", level: "not_applicable", status: "not_applicable", observed: "Not required in tier 3"},
+      {title: "Integration tests", standard: "S2", level: "required", status: "pass", observed: "Configured"},
+    ]),
+  ];
+  return data;
+}
+
+test("tier filter combines with compliance filters and searches tier labels", async () => {
+  const app = await dashboard(tierSnapshot());
+  assert.equal(app.element("tier-control").hidden, true);
+  app.element("compliance-tab").listeners.get("click")();
+  assert.equal(app.element("tier-control").hidden, false);
+  const shown = () => [...app.element("compliance-list").innerHTML.matchAll(/data-compliance-report="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(shown(), ["example/repo1", "example/repo2", "example/repo3"]);
+  app.element("tier").value = "3";
+  app.element("tier").listeners.get("change")();
+  assert.deepEqual(shown(), ["example/repo3"]);
+  app.element("compliance-status").value = "non_compliant";
+  app.element("compliance-status").listeners.get("change")();
+  assert.deepEqual(shown(), []);
+  assert.match(app.element("compliance-list").innerHTML, /tier/);
+  app.element("tier").value = "";
+  app.element("compliance-status").value = "all";
+  app.element("search").value = "validated content";
+  app.element("search").listeners.get("input")();
+  assert.deepEqual(shown(), ["example/repo2"]);
+  app.element("repositories-tab").listeners.get("click")();
+  assert.equal(app.element("tier-control").hidden, true);
+});
+
+test("recommended checks are labelled, excluded from required counts and copied as improvements", async () => {
+  const data = tierSnapshot(), app = await dashboard(data);
+  app.context.reportRepo = data.repositories[2];
+  const row = vm.runInContext("complianceRow(reportRepo)", app.context);
+  assert.match(row, /Tier 3 · Owned by another team/);
+  assert.match(row, /2 of 2/);
+  assert.match(row, /<span class="cell-note">1 exempt<\/span><span class="cell-note">1 recommended<\/span>/);
+  assert.match(row, /All required standards met/);
+  assert.match(vm.runInContext('complianceBadge("recommended", true)', app.context), /badge recommended.*Recommended/);
+  const markdown = vm.runInContext("complianceReportMarkdown(reportRepo)", app.context);
+  assert.match(markdown, /^Tier 3 · Owned by another team$/m);
+  assert.match(markdown, /\| Documentation lint \| Recommended for tier 3; not required\. \| Recommended \|/);
+  assert.match(markdown, /## Recommended improvements\n\n### Documentation lint\n\nFile: \.github\/workflows\/docs-lint\.yml/);
+  assert.doesNotMatch(markdown, /How to fix failed checks/);
+  const csv = vm.runInContext('teamComplianceReport(view.snapshot, "csv").content', app.context);
+  assert.match(csv, /"example\/repo3","Cloud","Tier 3","Compliant"/);
+  assert.match(csv, /"Recommended"/);
+});
+
+test("compliance report shows the tier and tags each requirement with its standard", async () => {
+  const data = tierSnapshot(), app = await dashboard(data);
+  const dialog = app.element("compliance-dialog");
+  dialog.querySelector = () => ({focus() {}});
+  dialog.showModal = () => {};
+  app.context.reportRepo = data.repositories[2];
+  vm.runInContext("openComplianceReport(reportRepo, null)", app.context);
+  assert.match(dialog.innerHTML, /Compliance report · Tier 3 · Owned by another team/);
+  assert.match(dialog.innerHTML, /Integration tests <span class="compliance-standard" title="Team standard S2">S2<\/span>/);
+  assert.match(dialog.innerHTML, /badge recommended/);
+  app.context.reportRepo = {...detailedReportRepo(), compliance: {...detailedReportRepo().compliance, tier: undefined, tier_label: undefined}};
+  vm.runInContext("openComplianceReport(reportRepo, null)", app.context);
+  assert.match(dialog.innerHTML, /Compliance report · PowerShell collection/);
+});
+
 test("compliance row escapes repository metadata and includes explicit badge text", async () => {
   const app = await dashboard(snapshot());
   app.context.reportRepo = {name: '<script>alert(1)</script>', full_name: 'example/repo', url: 'https://github.com/example/repo', compliance: {state: 'non_compliant', checks: [{id: 'certification', title: '<img src=x>', status: 'fail'}]}};
@@ -697,8 +776,9 @@ test("team Markdown exports every repository and requirement independently of fi
   const report = vm.runInContext('teamComplianceReport(view.snapshot, "md")', app.context);
   assert.equal(report.filename, 'eco-ansible-compliance-2026-11-29.md');
   assert.match(report.content, /2 repositories · Snapshot: 2026-11-29T08:00:00.000Z/);
-  assert.match(report.content, /\| example\/collection \| Windows \| Non-compliant \| Fail \| Not applicable \| Pass \| Not verified \|/);
-  assert.match(report.content, /\| example\/unknown \| Cloud \| Not verified \| Not verified \| Not verified \| Not verified \| Not verified \|/);
+  assert.match(report.content, /\| Repository \| Domain \| Tier \| Compliance \|/);
+  assert.match(report.content, /\| example\/collection \| Windows \| Tier 2 \| Non-compliant \| Fail \| Not applicable \| Pass \| Not verified \|/);
+  assert.match(report.content, /\| example\/unknown \| Cloud \| Not available \| Not verified \| Not verified \| Not verified \| Not verified \| Not verified \|/);
   assert.equal(report.content.split('\n').filter(line => line.startsWith('|')).length, 4);
   assert.doesNotMatch(report.content, /How to fix|Wire the existing|Provider warning/);
 });
@@ -751,7 +831,7 @@ test("team exports escape Markdown and CSV values and neutralize spreadsheet for
   const app = await dashboard(snapshot());
   app.context.data = {repositories: [{full_name: '=HYPERLINK("bad")', group: 'Cloud, "team"\n雪 | <x>', compliance: {state: 'compliant', checks: [{title: '+title', status: 'pass'}]}}]};
   const csv = vm.runInContext('teamComplianceReport(data, "csv").content', app.context);
-  assert.ok(csv.startsWith('\uFEFF"Repository","Domain","Compliance","\'+title"\r\n'));
+  assert.ok(csv.startsWith('\uFEFF"Repository","Domain","Tier","Compliance","\'+title"\r\n'));
   assert.ok(csv.includes('"\'=HYPERLINK(""bad"")","Cloud, ""team""\n雪 | <x>"'));
   const markdown = vm.runInContext('teamComplianceReport(data, "md").content', app.context);
   assert.ok(markdown.includes('Cloud, "team"<br>雪 \\| &lt;x&gt;'));

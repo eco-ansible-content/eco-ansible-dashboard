@@ -13,12 +13,14 @@ if __package__:
     from .remediation import build_remediation, latest_standards_sha, reusable_workflow, standards_workflow_status
     from .compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
     from .provider_policy import AZURE_KINDS, VERSION_KEYS, azure_result, select_provider
+    from .tiers import STANDARD_IDS, TIER3_FLEXIBLE, repository_profile, requirement_level, validate_tier_lists
 else:
     from azure_ci import AzureTrace
     from core_support import DEFAULT_MINIMUM_CORE, core_support_result
     from remediation import build_remediation, latest_standards_sha, reusable_workflow, standards_workflow_status
     from compatibility import CORE_INSTALL, CORE_KEYS, REUSABLE, document, source_url, versions
     from provider_policy import AZURE_KINDS, VERSION_KEYS, azure_result, select_provider
+    from tiers import STANDARD_IDS, TIER3_FLEXIBLE, repository_profile, requirement_level, validate_tier_lists
 
 STANDARD_TITLES = {
     "certification": "Collection certification", "unit_tests": "Unit tests", "integration_tests": "Integration tests",
@@ -37,7 +39,18 @@ CENTRAL_WORKFLOWS = {
     "docs-lint.yml": ("docs_lint",), "sonarcloud.yml": ("sonarcloud",),
 }
 CENTRAL_REQUIRED = {standard: filename for filename, standards in CENTRAL_WORKFLOWS.items() for standard in standards}
-POWERSHELL_EXEMPT = {"unit_tests", "unit_core_versions", "sonarcloud"}
+# Workflow filenames or names such as units.yml, "Unit tests" or unit-tests.yaml,
+# but not words that merely contain the letters, such as community.
+UNIT_WORKFLOW_NAME = re.compile(r"(?<![a-z])units?(?:[-_ ]?tests?)?(?![a-z])", re.I)
+TIER3_ACCEPTED = {
+    "certification": "the shared certification.yml caller or the partner certification checker reusable workflow",
+    "unit_tests": "the shared units.yml caller, make units, ansible-test units, or a workflow named unit/units",
+}
+NOT_REQUIRED = {
+    "powershell": "Exempt: tier 2 PowerShell collections do not require this check.",
+    "validated_content": "Exempt: tier 2 validated content repositories do not require this check.",
+    "other_team": "Not required in tier 3: unit tests may run in any recognized form, so the shared units Core-version matrix does not apply.",
+}
 
 
 def validate_policy(policy):
@@ -46,11 +59,7 @@ def validate_policy(policy):
     minimum = policy.get("minimum_core_version", DEFAULT_MINIMUM_CORE)
     if not isinstance(minimum, str) or not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", minimum):
         raise ValueError("compliance.minimum_core_version must be a numeric major.minor or major.minor.patch string")
-    exemptions = policy.get("powershell_repositories", [])
-    if not isinstance(exemptions, list) or any(
-        not isinstance(value, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", value) for value in exemptions
-    ):
-        raise ValueError("compliance.powershell_repositories must contain owner/repository strings")
+    validate_tier_lists(policy)
     azure = policy.get("azure_pipelines", {})
     if not isinstance(azure, dict):
         raise ValueError("compliance.azure_pipelines must be an object")
@@ -143,7 +152,9 @@ def command_test(text, kind):
 def collect_compliance(api, repo, workflows, head_sha, policy=None):
     policy = policy or {}
     slug, ref = repo["full_name"], head_sha or repo.get("default_branch") or "HEAD"
-    powershell = slug.lower() in {value.lower() for value in policy.get("powershell_repositories", [])}
+    profile = repository_profile(slug, policy)
+    tier = profile["tier"]
+    powershell = profile["collection_kind"] == "powershell"
     evidence = {key: [] for key in STANDARD_TITLES}
     tested, inferred = set(), set()
     dynamic, workflow_errors, test_uncertainty = False, [], []
@@ -263,8 +274,10 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
                             inspect_job({"steps": runs.get("steps", [])}, owner, action_path, revision, nested_inputs, depth + 1)
                         else:
                             test_uncertainty.append(f"Local action could not be inspected statically: {action_path}")
+                sessions = str(resolve(step_inputs.get("sessions", ""), row, inherited))
                 for mode, standard in (("units", "unit_tests"), ("integration", "integration_tests"), ("windows-integration", "integration_tests"), ("network-integration", "integration_tests")):
-                    if (action == "ansible-community/ansible-test-gh-action" and kind == mode and mode in {"units", "integration"}) or command_test(text, mode):
+                    if (action == "ansible-community/ansible-test-gh-action" and kind == mode and mode in {"units", "integration"}) or command_test(text, mode) or (
+                            mode == "units" and action == "ansible-community/antsibull-nox" and re.search(r"(?:^|[\s,])ansible-test-units\b", sessions)):
                         record(standard, owner, path, revision, f"Configured {mode} test job")
                         if standard == "integration_tests":
                             integration_modes.add(mode)
@@ -358,7 +371,12 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         defaults = call.get("inputs", {}) if isinstance(call, dict) else {}
         resolved = {name: value.get("default", "") for name, value in defaults.items() if isinstance(value, dict)} if isinstance(defaults, dict) else {}
         resolved.update(inputs or {})
-        for job in data.get("jobs", {}).values() if isinstance(data.get("jobs"), dict) else []:
+        jobs = data.get("jobs", {}) if isinstance(data.get("jobs"), dict) else {}
+        # Tier 3 also accepts "a workflow named unit/units" as its unit-test evidence.
+        if tier == 3 and depth == 0 and owner == slug and any(enabled(job) for job in jobs.values()) and (
+                UNIT_WORKFLOW_NAME.search(PurePosixPath(path).stem) or UNIT_WORKFLOW_NAME.search(str(data.get("name", "")))):
+            record("unit_tests", owner, path, revision, f"Workflow named for unit tests: {path}")
+        for job in jobs.values():
             inspect_job(job, owner, path, revision, resolved, depth)
 
     # Configuration discovery is independent of the Actions execution inventory:
@@ -463,7 +481,10 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         "minimum_core_version": f"Declare an accurately supported requires_ansible range at or above {minimum_core} in meta/runtime.yml.",
         "workflow_pins": "Pin every collections-standards workflow call to a full 40-character commit SHA.",
     }
-    checks = []
+    if tier == 3:
+        remediation["certification"] = "Call a certification workflow: " + TIER3_ACCEPTED["certification"] + "."
+        remediation["unit_tests"] = "Run unit tests in CI: " + TIER3_ACCEPTED["unit_tests"] + "."
+    checks, unmet = [], {}
     covered = tested | inferred
     standards_sha = latest_standards_sha(api)
     availability = {filename: standards_workflow_status(api, standards_sha, filename) for filename in CENTRAL_WORKFLOWS}
@@ -486,13 +507,26 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
             evidence[standard] = [{"url": item["caller_url"], "label": f"{item['workflow']}@{item['ref']}", "provider": "github_actions"} for item in standards_workflows]
             if roots and not standards_workflows and not workflow_errors:
                 status, observed = "not_applicable", "No collection-facing central GitHub workflow callers are configured; shared-workflow pins do not apply to Azure jobs."
-        if standard in CENTRAL_REQUIRED:
+            elif tier == 3 and not standards_workflows and not workflow_errors:
+                status, observed = "not_applicable", "No shared workflow callers are configured. Tier 3 repositories need full commit-SHA pins only on the shared callers they use."
+        requirement = None
+        if standard in CENTRAL_REQUIRED and tier == 3 and standard in TIER3_FLEXIBLE:
+            # Tier 3 accepts any recognized implementation; the shared caller is one option.
+            accepted = [item for item in evidence[standard] if item.get("provider") == "github_actions"]
+            errors = workflow_errors + (github_test_uncertainty if standard == "unit_tests" else [])
+            status = "pass" if accepted else "unknown" if errors else "fail"
+            noun = "certification workflow" if standard == "certification" else "unit-test configuration"
+            observed = "; ".join(dict.fromkeys(item["label"] for item in accepted)) if accepted else (
+                f"No recognized {noun} {'verified' if errors else 'found'}. Tier 3 accepts {TIER3_ACCEPTED[standard]}.")
+            requirement = remediation[standard]
+        elif standard in CENTRAL_REQUIRED:
             # Local commands, action wrappers, and matrices remain evidence,
             # but only the verified central counterpart grants a pass.
             errors = workflow_errors
             status = "pass" if standard in centrally_managed else "unknown" if errors else "fail"
             if standard not in centrally_managed:
-                observed = f"Required shared workflow {CENTRAL_REQUIRED[standard]} not verified." if errors else f"Missing required shared workflow: {CENTRAL_REQUIRED[standard]}."
+                required = "required " if requirement_level(standard, tier) == "required" else ""
+                observed = f"{required.capitalize()}shared workflow {CENTRAL_REQUIRED[standard]} not verified." if errors else f"Missing {required}shared workflow: {CENTRAL_REQUIRED[standard]}."
                 if evidence[standard]:
                     observed += " Collection-managed configuration was detected; it does not satisfy the centralized workflow requirement."
                 if availability[CENTRAL_REQUIRED[standard]] == "not_reusable":
@@ -525,33 +559,49 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
             if provider == "mixed":
                 status = "fail" if status == github_status == "fail" else "unknown"
                 observed = "No verified owner for this check in mixed CI. GitHub Actions: " + github_observed + " " + observed
-                github_requirement = f"call collections-standards/.github/workflows/{CENTRAL_REQUIRED[standard]}" if standard in CENTRAL_REQUIRED else "configure integration testing"
+                github_requirement = (requirement[0].lower() + requirement[1:].rstrip(".") if requirement else
+                                      f"call collections-standards/.github/workflows/{CENTRAL_REQUIRED[standard]}" if standard in CENTRAL_REQUIRED else "configure integration testing")
                 extra.update(evaluation_provider="mixed", basis="mixed_configuration",
                              requirement=f"GitHub Actions: {github_requirement}; or {extra['requirement']}")
         elif standard in CENTRAL_REQUIRED:
             observed = "GitHub Actions: " + observed
+            if requirement:
+                extra["requirement"] = requirement
         elif standard == "integration_tests" and provider == "github_actions":
             evidence[standard] = [item for item in evidence[standard] if item.get("provider") == "github_actions"]
             status = "pass" if evidence[standard] else "unknown" if workflow_errors or github_test_uncertainty else "fail"
             observed = "GitHub Actions: " + ("; ".join(dict.fromkeys(item["label"] for item in evidence[standard])) or "No accepted integration invocation found.")
         if standard == "dependabot" and not github_paths and tree_complete:
             status, observed = "not_applicable", "No GitHub Actions workflow files found; github-actions dependency updates do not apply."
-        if powershell and standard in POWERSHELL_EXEMPT:
-            status, observed = "not_applicable", "Exempt: configured as a PowerShell module collection."
+        level = requirement_level(standard, tier)
+        if level == "not_applicable":
+            status, observed = "not_applicable", NOT_REQUIRED[profile["collection_kind"]]
             check_notes[standard] = []
-        checks.append({"id": standard, "title": title, "status": status, "observed": observed,
-                       "remediation": remediation[standard] if status in {"fail", "unknown"} else "",
+            extra.pop("requirement", None)
+        elif level == "recommended":
+            extra["requirement"] = "Recommended for tier 3 (not required): " + (
+                extra.get("requirement") or f"call collections-standards/.github/workflows/{CENTRAL_REQUIRED[standard]}.")
+            if status in {"fail", "unknown"}:
+                # Recommended gaps keep their fix guidance but never affect the overall result.
+                unmet[standard] = status
+                status, observed = "recommended", "Recommended for tier 3; not required. " + observed
+        checks.append({"id": standard, "title": title, "standard": STANDARD_IDS[standard], "level": level,
+                       "status": status, "observed": observed,
+                       "remediation": remediation[standard] if status in {"fail", "unknown", "recommended"} else "",
                        "confidence": confidence, "basis": "centralized_workflow" if standard in centrally_managed else "configuration",
                        "sources": evidence[standard], "notes": check_notes[standard], **extra})
     statuses = {check["status"] for check in checks}
     for check in checks:
         filename = CENTRAL_REQUIRED.get(check["id"])
-        plan = build_remediation(repo, check, providers, policy, head_sha, standards_sha, availability.get(filename, "reusable"))
+        evaluated = {**check, "status": unmet[check["id"]]} if check["id"] in unmet else check
+        plan = build_remediation(repo, evaluated, providers, policy, head_sha, standards_sha, availability.get(filename, "reusable"))
         if plan:
+            if check["id"] in unmet:
+                plan["summary"] = "Recommended (not required for tier 3): " + plan["summary"]
             check["remediation"] = plan["summary"]
             check["remediation_plan"] = plan
     state = "non_compliant" if "fail" in statuses else "unknown" if "unknown" in statuses else "compliant"
-    return {"state": state, "profile": "powershell" if powershell else "standard",
+    return {"state": state, "profile": "powershell" if powershell else "standard", **profile,
             "required_core_versions": next((check.get("required_versions", []) for check in checks if check["id"] == "unit_core_versions" and check["status"] != "not_applicable"), []), "minimum_core_version": minimum_core, "checks": checks, "basis": "default_branch_configuration",
             "commit_sha": head_sha, "missing_versions": next((check.get("missing_versions", []) for check in checks if check["id"] == "unit_core_versions" and check["status"] != "not_applicable"), []), "remediation_standards_sha": standards_sha,
             "providers": providers, "discovery_complete": tree_complete, "integration_modes": sorted(integration_modes),
