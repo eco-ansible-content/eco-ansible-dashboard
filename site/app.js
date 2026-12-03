@@ -46,8 +46,12 @@ function badge(state) {
   return `<span class="badge ${known}"><svg class="status-icon" viewBox="0 0 16 16" aria-hidden="true">${statusIcons[known]}</svg>${labels[known]}</span>`;
 }
 function empty(title, copy) { return `<div class="empty-state"><h2>${escape(title)}</h2><p>${escape(copy)}</p></div>`; }
-function allIssues() {
-  return (view.snapshot?.repositories || []).flatMap(repo => (repo.issue_activity?.recent || []).map(issue => ({...issue, repo})));
+function triageIssues(repo) {
+  return Array.isArray(repo.issue_activity?.needs_triage) ? repo.issue_activity.needs_triage : [];
+}
+function triageCount(repo) {
+  const count = repo.issue_activity?.needs_triage_count;
+  return typeof count === "number" ? count : undefined;
 }
 function knownTotal(repos, getValue) {
   const values = repos.map(getValue), known = values.filter(value => typeof value === "number");
@@ -138,12 +142,12 @@ function repoRow(repo) {
   const workflows = (ci.workflows || []).map(workflow => `<div class="workflow-item">${badge(workflow.state)}${workflow.url ? link(workflow.url, workflow.name) : `<span>${escape(workflow.name)}</span>`}<span class="cell-note">${escape(workflow.conclusion || (workflow.state === "running" ? "In progress" : "No successful run on this commit"))}</span></div>`).join("");
   const sources = (core.tested_sources || []).map((url, index) => link(url, `CI source ${index + 1}`)).join("");
   const notes = [...(repo.errors || []), ...(core.notes || [])];
-  const newCount = repo.issue_activity?.new_count;
+  const triage = triageCount(repo);
   return `<article class="repo-row"><div class="repo-summary">
     <div class="repo-identity"><h3 class="repo-title">${link(repo.url, repo.display_name || repo.name, "repo-name")}</h3><div class="repo-owner">${escape(repo.display_name && repo.display_name !== repo.name ? repo.full_name : repo.full_name.split("/")[0])}</div></div>
     <div class="actions-cell"><span class="tile-label">Actions</span>${badge(effectiveState(repo))}</div>
     <div class="core-cell"><span class="tile-label">Ansible Core</span>${coreCell(repo)}</div>
-    <div class="metrics-cell">${newCount == null ? '<span class="no-value">—</span>' : `<a class="number-link issue-count-link" href="#new-issues" data-repo="${escape(repo.full_name)}" aria-label="Show ${newCount} new ${newCount === 1 ? "issue" : "issues"} for ${escape(repo.name)}">${newCount}</a>`}<span class="mobile-label">new issues · 7d</span>${repo.issue_activity?.untriaged_count ? `<div class="cell-note">${repo.issue_activity.untriaged_count} ${repo.issue_activity.untriaged_count === 1 ? "needs" : "need"} triage</div>` : ""}</div>
+    <div class="metrics-cell">${triage == null ? '<span class="no-value">—</span>' : `<a class="number-link issue-count-link" href="#needs-triage" data-repo="${escape(repo.full_name)}" aria-label="Show ${triage} ${triage === 1 ? "issue" : "issues"} needing triage for ${escape(repo.name)}">${triage}</a>`}<span class="mobile-label">need triage</span></div>
     <div class="metrics-cell open-issues-cell">${repo.open_issues == null ? '<span class="no-value">—</span>' : `<a class="number-link" href="${escape(safeURL(repo.url + "/issues?q=is%3Aissue%20is%3Aopen"))}" target="_blank" rel="noopener noreferrer" aria-label="Show ${repo.open_issues} total open ${repo.open_issues === 1 ? "issue" : "issues"} for ${escape(repo.name)}">${repo.open_issues}</a>`}<span class="mobile-label">total open issues</span></div>
     <div class="metrics-cell">${repo.open_prs == null ? '<span class="no-value">—</span>' : link(repo.url + "/pulls", repo.open_prs, "number-link")}<span class="mobile-label">open PRs</span></div>
     <div class="release-cell"><span class="mobile-label">Release</span>${repo.release ? link(repo.release.url, repo.release.tag, "release-link") : '<span class="no-value">No release</span>'}</div>
@@ -155,8 +159,15 @@ function repoRow(repo) {
     </div></details></article>`;
 }
 function issueRow(issue) {
-  const labelButtons = issue.labels.length ? `<div class="issue-labels">${issue.labels.map(label => `<button type="button" data-issue-label="${escape(label.toLowerCase())}">${escape(label)}</button>`).join("")}</div>` : "";
-  return `<article class="issue-row"><div>${link(issue.url, `#${issue.number} ${issue.title}`, "issue-title")}<div class="issue-meta">${link(issue.repo.url, issue.repo.display_name || issue.repo.name)}<span>${escape(issue.repo.group || "Ungrouped")}</span><span>Opened ${escape(relative(issue.created_at))}</span><span>${issue.comments} ${issue.comments === 1 ? "comment" : "comments"}</span></div>${labelButtons}</div><div class="issue-triage">${issue.needs_triage ? '<strong>Needs triage</strong>' : '<span class="no-value">Other new issue</span>'}<p>${escape(issue.triage_reason || (issue.assignee_count ? "Assigned" : issue.comments ? "Has discussion" : "Not flagged by triage rule"))}</p></div></article>`;
+  const labels = issue.labels || [], comments = issue.comments || 0;
+  const labelList = labels.length ? `<div class="issue-labels">${labels.map(label => `<span>${escape(label)}</span>`).join("")}</div>` : "";
+  return `<article class="issue-row"><div>${link(issue.url, `#${issue.number} ${issue.title}`, "issue-title")}<div class="issue-meta"><span>Opened ${escape(relative(issue.created_at))}</span><span>${comments} ${comments === 1 ? "comment" : "comments"}</span><span>Unassigned</span></div>${labelList}</div><div class="issue-triage"><strong>Needs triage</strong><p>${escape(issue.reason || "Matches triage rule")}</p></div></article>`;
+}
+function issueRepoGroup(repo, issues) {
+  const name = repo.display_name || repo.name, people = contributorPeople(repo);
+  const owners = people.length ? ["leader", "backup"].map(role => people.find(person => person.role === role)).filter(Boolean).map(person => `${person.role === "leader" ? "Leader" : "Backup"}: ${escape(person.name)}`).join(" · ")
+    : repo.main_contributors?.status === "unassigned" ? "No assigned contributors" : "";
+  return `<section class="issue-repo-group" aria-label="${escape(name)} issues needing triage"><div class="issue-repo-heading"><div><h2>${link(repo.url, name)}</h2><div class="issue-repo-meta"><span>${escape(repo.full_name)}</span><span>${escape(repo.group || "Ungrouped")}</span>${owners ? `<span>${owners}</span>` : ""}</div></div><div class="issue-repo-count"><strong>${issues.length}</strong> ${issues.length === 1 ? "needs" : "need"} triage${link(repo.url + "/issues?q=is%3Aissue%20is%3Aopen%20no%3Aassignee", "Open unassigned on GitHub")}</div></div>${issues.map(issueRow).join("")}</section>`;
 }
 function snapshotIsStale(snapshot) {
   const timestamp = Date.parse(snapshot.generated_at), interval = Number(snapshot.refresh_minutes) || 30;
@@ -415,7 +426,8 @@ function render() {
   const isIssues = view.mode === "issues", isCompliance = view.mode === "compliance";
   byId("repo-list").hidden = isIssues || isCompliance;
   byId("compliance-list").hidden = !isCompliance;
-  byId("team-overview").hidden = isCompliance;
+  byId("team-overview").hidden = isCompliance || isIssues;
+  byId("issues-overview").hidden = !isIssues;
   byId("compliance-overview").hidden = !isCompliance;
   if (!isCompliance) {
     byId("report-download").open = false;
@@ -427,21 +439,24 @@ function render() {
   byId("issue-list").hidden = !isIssues;
   byId("status-control").hidden = isIssues || isCompliance;
   byId("sort-control").hidden = isIssues;
-  for (const id of ["triage-control", "label-control"]) byId(id).hidden = !isIssues;
   document.querySelectorAll("[data-view]").forEach(button => { const selected = button.dataset.view === view.mode; button.classList.toggle("active", selected); button.setAttribute("aria-pressed", String(selected)); });
-  byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "New issues" : "Repository overview";
+  byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "Issue triage" : "Repository overview";
   const minimumCore = view.snapshot?.repositories.find(repo => repo.compliance?.minimum_core_version)?.compliance.minimum_core_version || "2.16";
   byId("minimum-core-floor").textContent = minimumCore;
-  byId("view-description").textContent = isCompliance ? `Team standards S1–S4, checked in each CI provider, with declared Core support >= ${minimumCore}. S1 shared-workflow requirements depend on each repository's tier.` : isIssues ? "Open issues created in the past seven days. Contributor filters apply to each issue’s collection." : "Ansible Core support and CI coverage reflect the current default branch.";
-  byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : "Health, compatibility, and new issues across the team’s content.";
+  byId("view-description").textContent = isCompliance ? `Team standards S1–S4, checked in each CI provider, with declared Core support >= ${minimumCore}. S1 shared-workflow requirements depend on each repository's tier.` : isIssues ? "Open issues under 30 days old with no assignee, and either no labels or a needs-triage label. Contributor filters apply to each issue’s collection." : "Ansible Core support and CI coverage reflect the current default branch.";
+  byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : isIssues ? "Open issue and pull request totals, and the issues each collection still needs to triage." : "Health, compatibility, and issues needing triage across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;
   byId("stat-total").textContent = all.length;
   byId("stat-attention").textContent = all.filter(attention).length;
-  byId("stat-triage").textContent = knownTotal(all, repo => repo.issue_activity?.untriaged_count);
+  byId("stat-triage").textContent = knownTotal(all, triageCount);
   byId("stat-prs").textContent = knownTotal(all, repo => repo.open_prs);
+  byId("stat-open-issues").textContent = knownTotal(all, repo => repo.open_issues);
+  byId("stat-open-prs").textContent = knownTotal(all, repo => repo.open_prs);
+  byId("stat-issues-triage").textContent = knownTotal(all, triageCount);
+  byId("stat-alert-repos").textContent = all.filter(repo => triageCount(repo) > 0).length;
   byId("repo-count").textContent = all.length;
-  byId("issue-count").textContent = knownTotal(all, repo => repo.issue_activity?.new_count);
+  byId("issue-count").textContent = knownTotal(all, triageCount);
   const collections = complianceRepositories(view.snapshot);
   byId("compliance-count").textContent = collections.length;
   byId("compliance-total").textContent = collections.length;
@@ -451,16 +466,22 @@ function render() {
   if (isCompliance) {
     renderCompliance(collections, query, domain);
   } else if (isIssues) {
-    const label = byId("issue-label").value, triage = byId("triage").value;
-    const issues = allIssues().filter(issue => (!domain || issue.repo.group === domain)
-      && matchesContributor(issue.repo)
-      && (!label || issue.labels.some(value => value.toLowerCase() === label))
-      && (triage === "all" || (triage === "needs" ? issue.needs_triage : !issue.needs_triage))
-      && `${issue.repo.full_name} ${issue.repo.display_name || ""} ${issue.repo.group} ${contributorSearchText(issue.repo)} ${issue.title} ${issue.labels.join(" ")}`.toLowerCase().includes(query));
-    issues.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-    const loaded = all.filter(repo => repo.issue_activity).length;
-    byId("issue-list").innerHTML = issues.length ? issues.map(issueRow).join("") : loaded ? empty(triage === "needs" ? "No new issues awaiting triage" : "No matching new issues", "Try another domain, label, search, or triage filter. This view includes open issues created in the past seven days.") : empty("Issue activity is not available yet", "Reload after the next successful collection to see new issues and triage signals.");
-    byId("shown-count").textContent = `${issues.length} matching ${issues.length === 1 ? "issue" : "issues"} · opened in the past 7 days`;
+    const groups = all.filter(repo => (!domain || repo.group === domain) && matchesContributor(repo))
+      .map(repo => {
+        const repoText = `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${contributorSearchText(repo)}`;
+        const issues = triageIssues(repo).filter(issue => `${repoText} ${issue.title} ${(issue.labels || []).join(" ")}`.toLowerCase().includes(query));
+        issues.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+        return {repo, issues};
+      })
+      .filter(group => group.issues.length)
+      .sort((a, b) => (a.repo.display_name || a.repo.name).localeCompare(b.repo.display_name || b.repo.name));
+    const count = groups.reduce((total, group) => total + group.issues.length, 0);
+    const loaded = all.some(repo => triageCount(repo) != null), filtered = query || domain || byId("contributor").value;
+    byId("issue-list").innerHTML = groups.length ? groups.map(group => issueRepoGroup(group.repo, group.issues)).join("")
+      : !loaded ? empty("Issue triage data is not available yet", "Reload after the next successful collection to see issues needing triage.")
+      : filtered ? empty("No matching issues need triage", "Try another domain, contributor, or search. This view lists open issues under 30 days old with no assignee, and no labels or a needs-triage label.")
+      : empty("No issues need triage", "Every open issue under 30 days old is assigned or labeled.");
+    byId("shown-count").textContent = `${count} ${count === 1 ? "issue needs" : "issues need"} triage across ${groups.length} ${groups.length === 1 ? "repository" : "repositories"} · opened in the past 30 days`;
   } else {
     const status = byId("status").value;
     const rows = all.filter(repo => (!domain || repo.group === domain)
@@ -473,7 +494,7 @@ function render() {
       return delta || a.full_name.localeCompare(b.full_name);
     });
     const groups = [...new Set([...(view.snapshot.groups || []), ...rows.map(repo => repo.group || "Ungrouped")])];
-    const headings = '<div class="column-labels" aria-hidden="true"><span>Repository</span><span>Actions</span><span>Ansible Core</span><span>New issues<br>past 7 days</span><span>Total open<br>issues</span><span>PRs</span><span>Release</span></div>';
+    const headings = '<div class="column-labels" aria-hidden="true"><span>Repository</span><span>Actions</span><span>Ansible Core</span><span>Needs<br>triage</span><span>Total open<br>issues</span><span>PRs</span><span>Release</span></div>';
     const grouped = groups.map(group => {
       const members = rows.filter(repo => (repo.group || "Ungrouped") === group);
       return members.length ? `<section class="domain-group" aria-label="${escape(group)} repositories"><div class="domain-heading"><h2>${escape(group)}</h2><span>${members.length} ${members.length === 1 ? "repository" : "repositories"}</span></div><div class="repo-grid">${members.map(repoRow).join("")}</div></section>` : "";
@@ -489,7 +510,7 @@ function setView(mode) {
   view.mode = mode; render();
 }
 function populateFilters(snapshot) {
-  const currentDomain = byId("domain").value, currentLabel = byId("issue-label").value;
+  const currentDomain = byId("domain").value;
   const groups = [...new Set([...(snapshot.groups || []), ...snapshot.repositories.map(repo => repo.group || "Ungrouped")])];
   byId("domain").innerHTML = '<option value="">All domains</option>' + groups.map(group => `<option value="${escape(group)}">${escape(group)}</option>`).join("");
   byId("domain").value = groups.includes(currentDomain) ? currentDomain : "";
@@ -502,10 +523,6 @@ function populateFilters(snapshot) {
   byId("remembered-name").innerHTML = '<option value="">Choose your name</option>' + [...people].sort((a,b) => a[1].localeCompare(b[1])).map(([login,name]) => `<option value="${escape(login)}">${escape(name)}</option>`).join("");
   byId("remembered-name").value = people.has(draftPerson) ? draftPerson : "";
   if (!people.size) closeNamePicker(false);
-  const issueLabels = new Map();
-  for (const issue of allIssues()) for (const label of issue.labels) issueLabels.set(label.toLowerCase(), label);
-  byId("issue-label").innerHTML = '<option value="">All labels</option>' + [...issueLabels].sort((a,b) => a[0].localeCompare(b[0])).map(([value,label]) => `<option value="${escape(value)}">${escape(label)}</option>`).join("");
-  byId("issue-label").value = issueLabels.has(currentLabel) ? currentLabel : "";
 }
 async function loadSnapshot(showFeedback = false) {
   if (view.loading) return;
@@ -728,7 +745,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", event => {
   document.documentElement.dataset.theme = event.matches ? "dark" : "light";
   updateThemeButton();
 });
-for (const id of ["search", "domain", "contributor", "status", "sort", "triage", "issue-label", "compliance-status", "tier"]) byId(id).addEventListener(id === "search" ? "input" : "change", render);
+for (const id of ["search", "domain", "contributor", "status", "sort", "compliance-status", "tier"]) byId(id).addEventListener(id === "search" ? "input" : "change", render);
 byId("for-me").addEventListener("click", toggleForMe);
 byId("change-my-name").addEventListener("click", openNamePicker);
 byId("for-me-picker").addEventListener("submit", rememberMyName);
@@ -737,22 +754,15 @@ for (const id of ["for-me-controls", "for-me-picker"]) byId(id).addEventListener
   if (event.key === "Escape" && !byId("for-me-picker").hidden) { event.preventDefault(); closeNamePicker(); }
 });
 byId("reload").addEventListener("click", () => loadSnapshot(true));
-document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
-  if (button.dataset.view === "issues") byId("triage").value = "all";
-  setView(button.dataset.view);
-}));
+document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => setView(button.dataset.view)));
 byId("triage-summary").addEventListener("click", () => {
-  byId("search").value = ""; byId("domain").value = ""; byId("issue-label").value = ""; byId("triage").value = "needs"; setView("issues");
+  byId("search").value = ""; byId("domain").value = ""; setView("issues");
 });
 byId("repo-list").addEventListener("click", event => {
   const anchor = event.target.closest("[data-repo]");
   if (!anchor) return;
   event.preventDefault();
-  byId("search").value = anchor.dataset.repo; byId("issue-label").value = ""; byId("triage").value = "all"; setView("issues");
-});
-byId("issue-list").addEventListener("click", event => {
-  const button = event.target.closest("[data-issue-label]");
-  if (button) { byId("issue-label").value = button.dataset.issueLabel; render(); }
+  byId("search").value = anchor.dataset.repo; setView("issues");
 });
 document.querySelectorAll("[data-action-state]").forEach(cell => {
   cell.innerHTML = badge(cell.dataset.actionState);

@@ -16,12 +16,10 @@ test("versioned asset URLs match the shipped JavaScript and stylesheet", () => {
 
 async function dashboard(snapshot, {storedLayout, storedPerson, storageBlocked = false} = {}) {
   const storage = new Map([...(storedLayout ? [["eco-layout", storedLayout]] : []), ...(storedPerson ? [["eco-person", storedPerson]] : [])]);
-  const html = fs.readFileSync(path.join(__dirname, "../site/index.html"), "utf8");
-  const defaultTriage = html.match(/<select id="triage"[^>]*><option value="([^"]+)"/)[1];
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
-      value: ["status", "compliance-status"].includes(id) ? "all" : id === "sort" ? "name" : id === "triage" ? defaultTriage : "",
+      value: ["status", "compliance-status"].includes(id) ? "all" : id === "sort" ? "name" : "",
       hidden: ["for-me-picker", "for-me-feedback", "change-my-name"].includes(id), textContent: "", innerHTML: "", disabled: false,
       attributes: new Map(), listeners: new Map(), querySelectorAll: () => [], classList: {toggle() {}},
       setAttribute(name, value) { this.attributes.set(name, value); },
@@ -305,29 +303,93 @@ test("an open list disclosure hands its repository context to the selected tile 
 });
 
 
-test("New issues opens all recent issues even after visiting the triage queue", async () => {
+function triageSnapshot() {
   const data = snapshot();
-  data.repositories = [{
-    name: "ansible.windows", full_name: "ansible-collections/ansible.windows",
-    url: "https://github.com/ansible-collections/ansible.windows", group: "Microsoft / Windows",
-    issue_activity: {new_count: 2, untriaged_count: 0, recent: [1, 2].map(number => ({
-      number, title: "Recent issue " + number, url: "https://github.com/ansible-collections/ansible.windows/issues/" + number,
-      created_at: new Date().toISOString(), labels: [], needs_triage: false, comments: 1, assignee_count: 0,
+  const repo = (name, group, open_issues, open_prs, numbers) => ({
+    name, full_name: "ansible-collections/" + name, url: "https://github.com/ansible-collections/" + name, group, open_issues, open_prs,
+    issue_activity: {days: 30, needs_triage_count: numbers.length, needs_triage: numbers.map((number, index) => ({
+      number, title: `Triage ${name} ${number}`, url: `https://github.com/ansible-collections/${name}/issues/${number}`,
+      created_at: new Date(Date.now() - index * 86400000).toISOString(), labels: index ? ["needs-triage"] : [],
+      reason: index ? "Needs-triage label" : "No labels", comments: index,
     }))},
-  }];
-  const app = await dashboard(data);
-  assert.equal(app.element("triage").value, "all");
+  });
+  data.repositories = [
+    repo("microsoft.ad", "Microsoft / Windows", 7, 2, [12, 11]),
+    repo("ansible.windows", "Microsoft / Windows", 10, 3, [5]),
+    repo("vmware.vmware", "VMware", 4, 1, []),
+  ];
+  return data;
+}
+
+test("Needs triage reports team totals and groups matching issues by repository", async () => {
+  const app = await dashboard(triageSnapshot());
+  assert.equal(app.element("issue-count").textContent, "3");
+  assert.equal(app.element("stat-triage").textContent, "3");
   app.element("issues-tab").listeners.get("click")();
-  assert.equal(app.element("issue-count").textContent, "2");
-  assert.equal(app.element("shown-count").textContent, "2 matching issues · opened in the past 7 days");
-  assert.equal((app.element("issue-list").innerHTML.match(/class="issue-row"/g) || []).length, 2);
-  app.element("triage-summary").listeners.get("click")();
-  assert.equal(app.element("triage").value, "needs");
-  assert.match(app.element("issue-list").innerHTML, /No new issues awaiting triage/);
+  assert.equal(app.element("issues-overview").hidden, false);
+  assert.equal(app.element("team-overview").hidden, true);
+  assert.equal(app.element("page-title").textContent, "Issue triage");
+  assert.equal(app.element("stat-open-issues").textContent, "21");
+  assert.equal(app.element("stat-open-prs").textContent, "6");
+  assert.equal(app.element("stat-issues-triage").textContent, "3");
+  assert.equal(app.element("stat-alert-repos").textContent, 2);
+  const markup = app.element("issue-list").innerHTML;
+  assert.equal((markup.match(/class="issue-repo-group"/g) || []).length, 2);
+  assert.equal((markup.match(/class="issue-row"/g) || []).length, 3);
+  assert.doesNotMatch(markup, /vmware\.vmware/);
+  assert.ok(markup.indexOf("ansible.windows") < markup.indexOf("microsoft.ad"));
+  assert.ok(markup.indexOf("Triage microsoft.ad 12") < markup.indexOf("Triage microsoft.ad 11"));
+  assert.match(markup, /No labels/);
+  assert.match(markup, /Needs-triage label/);
+  assert.equal(app.element("shown-count").textContent, "3 issues need triage across 2 repositories · opened in the past 30 days");
   app.element("repositories-tab").listeners.get("click")();
-  app.element("issues-tab").listeners.get("click")();
-  assert.equal(app.element("triage").value, "all");
-  assert.equal(app.element("shown-count").textContent, "2 matching issues · opened in the past 7 days");
+  assert.equal(app.element("issues-overview").hidden, true);
+  assert.equal(app.element("team-overview").hidden, false);
+  assert.match(app.element("repo-list").innerHTML, /data-repo="ansible-collections\/microsoft.ad"[^>]*>2</);
+});
+
+test("repository triage counts and the summary shortcut open the triage view", async () => {
+  const app = await dashboard(triageSnapshot());
+  app.element("repo-list").listeners.get("click")({target: {closest: () => ({dataset: {repo: "ansible-collections/microsoft.ad"}})}, preventDefault() {}});
+  assert.equal(vm.runInContext("view.mode", app.context), "issues");
+  assert.equal(app.element("search").value, "ansible-collections/microsoft.ad");
+  assert.equal((app.element("issue-list").innerHTML.match(/class="issue-repo-group"/g) || []).length, 1);
+  app.element("domain").value = "VMware";
+  app.element("triage-summary").listeners.get("click")();
+  assert.equal(app.element("search").value, "");
+  assert.equal(app.element("domain").value, "");
+  assert.equal((app.element("issue-list").innerHTML.match(/class="issue-row"/g) || []).length, 3);
+});
+
+test("triage view explains empty, filtered, and unavailable results", async () => {
+  const data = triageSnapshot();
+  data.repositories = data.repositories.map(repo => ({...repo, issue_activity: {days: 30, needs_triage_count: 0, needs_triage: []}}));
+  let app = await dashboard(data);
+  vm.runInContext('setView("issues")', app.context);
+  assert.match(app.element("issue-list").innerHTML, /No issues need triage/);
+  app = await dashboard(triageSnapshot());
+  app.element("search").value = "no such issue";
+  vm.runInContext('setView("issues")', app.context);
+  assert.match(app.element("issue-list").innerHTML, /No matching issues need triage/);
+  const older = triageSnapshot();
+  older.repositories = older.repositories.map(repo => ({...repo, issue_activity: {new_count: 1, untriaged_count: 1, recent: []}}));
+  app = await dashboard(older);
+  vm.runInContext('setView("issues")', app.context);
+  assert.equal(app.element("stat-issues-triage").textContent, "—");
+  assert.match(app.element("issue-list").innerHTML, /Issue triage data is not available yet/);
+});
+
+test("triage issue markup escapes titles, labels, and contributor names", async () => {
+  const data = triageSnapshot();
+  const target = data.repositories[1];
+  target.issue_activity.needs_triage[0] = {...target.issue_activity.needs_triage[0], title: "<img src=x>", labels: ["<script>"]};
+  target.main_contributors = {status: "assigned", people: [{login: "p3ck", name: "<b>Bill</b>", role: "leader", url: "https://github.com/p3ck"}]};
+  const app = await dashboard(data);
+  vm.runInContext('setView("issues")', app.context);
+  const markup = app.element("issue-list").innerHTML;
+  assert.doesNotMatch(markup, /<img src=x>|<script>|<b>Bill/);
+  assert.match(markup, /&lt;img src=x&gt;/);
+  assert.match(markup, /Leader: &lt;b&gt;Bill/);
 });
 
 test("compliance has its own grouped view, summary counts, and status filter", async () => {
@@ -564,7 +626,7 @@ function contributorSnapshot() {
   ].map((entry, index) => ({...detailedReportRepo(), name: entry.name, full_name: `example/${entry.name}`, url: `https://github.com/example/${entry.name}`,
     group: index ? "Cloud" : "Windows", description: "Collection description",
     main_contributors: {status: entry.people.length ? "assigned" : "unassigned", people: entry.people},
-    issue_activity: {new_count: 1, untriaged_count: 0, recent: [{number: index + 1, title: `Issue for ${entry.name}`, url: `https://github.com/example/${entry.name}/issues/1`, labels: [], created_at: '2026-12-01T08:00:00Z', comments: 0}]},
+    issue_activity: {days: 30, needs_triage_count: 1, needs_triage: [{number: index + 1, title: `Issue for ${entry.name}`, url: `https://github.com/example/${entry.name}/issues/1`, labels: [], created_at: '2026-12-01T08:00:00Z', comments: 0, reason: 'No labels'}]},
   }));
   return data;
 }
@@ -681,7 +743,7 @@ test("invalid or removed saved identities never become active personal filters",
   assert.equal(app.storage.get('eco-person'), 'p3ck');
 });
 
-test("New issues keeps the contributor filter but hides the personal shortcut and closes its picker", async () => {
+test("Needs triage keeps the contributor filter but hides the personal shortcut and closes its picker", async () => {
   const app = await dashboard(contributorSnapshot(), {storedPerson:'p3ck'});
   app.element('for-me').listeners.get('click')();
   app.element('change-my-name').listeners.get('click')();

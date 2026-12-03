@@ -21,34 +21,43 @@ def file_response(text):
 
 
 class IssueActivityTests(unittest.TestCase):
-    def test_only_open_issues_created_within_seven_days(self):
-        result = summarize_issues([issue(1, 7), issue(2, 8), issue(3, 1, pull_request={}),
-                                  issue(4, 1, state="closed"), issue(5, -1)], {}, NOW)
-        self.assertEqual([entry["number"] for entry in result["recent"]], [1])
-        self.assertEqual(result["new_count"], 1)
+    def flagged(self, rows, config=None):
+        return [entry["number"] for entry in summarize_issues(rows, config or {}, NOW)["needs_triage"]]
 
-    def test_updated_recently_does_not_make_old_issue_new(self):
-        self.assertEqual(summarize_issues([issue(days=30)], {}, NOW)["new_count"], 0)
-
-    def test_needs_triage_label_is_explicit_even_with_discussion(self):
-        result = summarize_issues([issue(labels=[{"name": "Needs-Triage"}], comments=4, assignees=[{}])], {}, NOW)
-        self.assertEqual(result["untriaged_count"], 1)
-        self.assertEqual(result["recent"][0]["triage_reason"], "Needs-triage label")
-
-    def test_heuristic_checks_assignment_comments_and_triaged_labels(self):
-        rows = [issue(1), issue(2, assignees=[{}]), issue(3, comments=1),
-                issue(4, labels=[{"name": "triaged"}]), issue(5, labels=[{"name": "bug"}])]
+    def test_only_open_issues_created_less_than_thirty_days_ago(self):
+        rows = [issue(1, 29), issue(2, 30), issue(3, 45), issue(4, 1, pull_request={}),
+                issue(5, 1, state="closed"), issue(6, -1)]
         result = summarize_issues(rows, {}, NOW)
-        self.assertEqual([entry["number"] for entry in result["recent"] if entry["needs_triage"]], [1, 5])
+        self.assertEqual([entry["number"] for entry in result["needs_triage"]], [1])
+        self.assertEqual(result["needs_triage_count"], 1)
+        self.assertEqual(result["days"], 30)
 
-    def test_repo_labels_and_explicit_only_rule_can_be_configured(self):
-        config = {"triage": {"needs_triage_labels": ["needs review"], "triaged_labels": ["seen"], "include_no_activity": False}}
-        result = summarize_issues([issue(1), issue(2, labels=[{"name": "Needs Review"}])], config, NOW)
-        self.assertEqual(result["untriaged_count"], 1)
+    def test_assigned_issues_are_never_flagged(self):
+        rows = [issue(1, assignees=[{"login": "someone"}]), issue(2, assignee={"login": "someone"}),
+                issue(3, labels=[{"name": "needs-triage"}], assignees=[{}])]
+        self.assertEqual(self.flagged(rows), [])
+
+    def test_unlabeled_or_needs_triage_labeled_issues_are_flagged(self):
+        rows = [issue(1, 1), issue(2, 2, labels=[{"name": "Needs-Triage"}, {"name": "bug"}]),
+                issue(3, 3, labels=[{"name": "bug"}]), issue(4, 4, labels=[{"name": "triaged"}])]
+        result = summarize_issues(rows, {}, NOW)
+        self.assertEqual([entry["number"] for entry in result["needs_triage"]], [1, 2])
+        self.assertEqual([entry["reason"] for entry in result["needs_triage"]], ["No labels", "Needs-triage label"])
+
+    def test_comments_do_not_clear_an_issue(self):
+        self.assertEqual(self.flagged([issue(comments=5)]), [1])
+
+    def test_needs_triage_labels_can_be_configured(self):
+        config = {"triage": {"needs_triage_labels": ["needs review"]}}
+        rows = [issue(1, labels=[{"name": "Needs Review"}]), issue(2, labels=[{"name": "needs-triage"}])]
+        self.assertEqual(self.flagged(rows, config), [1])
+
+    def test_newest_issues_come_first(self):
+        self.assertEqual(self.flagged([issue(1, 10), issue(2, 2), issue(3, 5)]), [2, 3, 1])
 
     def test_invalid_dates_are_ignored(self):
         rows = [issue(created_at="unknown"), issue(created_at="2026-10-14T12:00:00")]
-        self.assertEqual(summarize_issues(rows, {}, NOW)["new_count"], 0)
+        self.assertEqual(summarize_issues(rows, {}, NOW)["needs_triage_count"], 0)
 
 
 class CompatibilityTests(unittest.TestCase):
