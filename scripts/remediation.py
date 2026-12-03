@@ -8,11 +8,22 @@ import yaml
 if __package__:
     from .compatibility import document
     from .core_support import DEFAULT_MINIMUM_CORE
+    from .tiers import TIER3_FLEXIBLE, repository_profile
 else:
     from compatibility import document
     from core_support import DEFAULT_MINIMUM_CORE
+    from tiers import TIER3_FLEXIBLE, repository_profile
 
 STANDARDS_REPO = "eco-ansible-content/collections-standards"
+TIER3_OPTIONS = {
+    "certification": ("Tier 3 (owned by another team): any certification workflow satisfies this requirement. Options: the shared "
+                      "certification.yml caller below (easiest), or the partner certification checker reusable workflow "
+                      "ansible-collections/partner-certification-checker/.github/workflows/certification-reusable.yml. "
+                      "If the collection already runs one of these, keep it."),
+    "unit_tests": ("Tier 3 (owned by another team): unit tests may run in any recognized form. Options: the shared units.yml "
+                   "caller below (easiest), a make units target, an ansible-test units invocation, or a workflow whose filename "
+                   "or name contains unit/units. Keep the collection's existing unit-test job if it already does one of these."),
+}
 
 
 def reusable_workflow(data):
@@ -160,7 +171,8 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         return plan
     workflow = {"certification": "certification", "unit_tests": "units", "unit_core_versions": "units", "changelog": "changelog",
                 "docs_lint": "docs-lint", "sonarcloud": "sonarcloud"}.get(kind)
-    if workflow and workflow_status == "not_reusable":
+    flexible = kind in TIER3_FLEXIBLE and repository_profile(slug, policy)["tier"] == 3
+    if workflow and workflow_status == "not_reusable" and not flexible:
         plan["summary"] = f"Make central {workflow}.yml reusable before adding collection callers."
         plan["steps"] = [
             f"The required central .github/workflows/{workflow}.yml file does not declare workflow_call with an enabled job at the latest inspected commit. GitHub cannot execute it as a reusable workflow.",
@@ -203,6 +215,10 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
             f"Review {filename} and preserve collection-specific jobs and triggers. Add or migrate the matching job to the shared caller below; do not paste the example over unrelated jobs.",
             "Put uses directly under the job, without runs-on or steps on that reusable-workflow job.",
         ]
+        if flexible:
+            plan["summary"] = (f"In {slug}, add a certification workflow; the shared certification.yml caller is the easiest option." if kind == "certification" else
+                               f"In {slug}, run unit tests in CI; the shared units.yml caller is the easiest option.")
+            plan["steps"].insert(0, TIER3_OPTIONS[kind])
         if not ref or workflow_status != "reusable":
             plan["steps"].append("The latest collections-standards commit SHA or reusable target could not be resolved when this snapshot was collected. Refresh the collection after GitHub access is restored, or verify the target at the latest main commit's full 40-character SHA before creating the caller. No unverified pin or branch fallback is supplied.")
             plan["references"] = [guide]

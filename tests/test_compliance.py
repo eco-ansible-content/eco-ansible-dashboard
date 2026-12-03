@@ -540,5 +540,160 @@ jobs:
         self.assertEqual(checks['workflow_pins']['status'], 'unknown')
 
 
+PARTNER = "ansible-collections/partner-certification-checker"
+PARTNER_FILES = {f"/repos/{PARTNER}": {"private": False},
+                 f"/repos/{PARTNER}/contents/.github/workflows/certification-reusable.yml": "on: {workflow_call: {}}\njobs: {check: {steps: [{run: echo ok}]}}"}
+SUPPORT_FILES = {f"/repos/{SLUG}/contents/.github/dependabot.yml": "updates: [{package-ecosystem: github-actions}]",
+                 f"/repos/{SLUG}/contents/meta/runtime.yml": 'requires_ansible: ">=2.16.0"'}
+OTHER_TEAM = {"other_team_repositories": [SLUG]}
+
+
+class TierTests(unittest.TestCase):
+    def test_checks_carry_standard_ids_levels_and_report_carries_tier(self):
+        checks, report, _ = evaluate()
+        self.assertEqual({key: check['standard'] for key, check in checks.items()}, {
+            'certification': 'S1', 'unit_tests': 'S1', 'unit_core_versions': 'S1', 'changelog': 'S1', 'docs_lint': 'S1',
+            'sonarcloud': 'S1', 'workflow_pins': 'S1', 'integration_tests': 'S2', 'dependabot': 'S3', 'minimum_core_version': 'S4'})
+        self.assertTrue(all(check['level'] == 'required' for check in checks.values()))
+        self.assertEqual((report['tier'], report['collection_kind'], report['owned'], report['profile']), (1, 'python', True, 'standard'))
+        self.assertEqual(report['tier_label'], 'Tier 1 · Python collection')
+
+    def test_tier_assignment_from_explicit_lists(self):
+        for policy, expected in (({'powershell_repositories': [SLUG]}, (2, 'powershell', True)),
+                                 ({'validated_content_repositories': [SLUG.upper()]}, (2, 'validated_content', True)),
+                                 (OTHER_TEAM, (3, 'other_team', False))):
+            _, report, _ = evaluate(policy=policy)
+            self.assertEqual((report['tier'], report['collection_kind'], report['owned']), expected)
+
+    def test_a_repository_can_only_be_in_one_tier_list(self):
+        for first, second in (('powershell_repositories', 'validated_content_repositories'),
+                              ('validated_content_repositories', 'other_team_repositories'),
+                              ('powershell_repositories', 'other_team_repositories')):
+            with self.assertRaises(ValueError):
+                validate_policy({first: [SLUG], second: [SLUG.upper()]})
+        for key in ('validated_content_repositories', 'other_team_repositories'):
+            with self.assertRaises(ValueError):
+                validate_policy({key: ['invalid']})
+        validate_policy({'powershell_repositories': ['a/b'], 'validated_content_repositories': ['c/d'], 'other_team_repositories': ['e/f']})
+
+    def test_tier_1_still_requires_every_shared_caller(self):
+        root = f"""jobs:
+  certification:
+    uses: {PARTNER}/.github/workflows/certification-reusable.yml@v6
+  units:
+    steps: [{{run: make units}}]
+"""
+        checks, report, _ = evaluate(root, PARTNER_FILES)
+        self.assertEqual(checks['certification']['status'], 'fail')
+        self.assertEqual(checks['unit_tests']['status'], 'fail')
+        self.assertEqual(report['state'], 'non_compliant')
+
+    def test_validated_content_is_tier_2_exempt_from_units_and_sonarcloud(self):
+        root = central_caller('certification.yml', 'changelog.yml', 'docs-lint.yml') + '  integration:\n    steps: [{run: make integration}]\n'
+        checks, report, _ = evaluate(root, {**central_files(), **SUPPORT_FILES}, {'validated_content_repositories': [SLUG]})
+        self.assertEqual(report['state'], 'compliant')
+        for key in ('unit_tests', 'unit_core_versions', 'sonarcloud'):
+            self.assertEqual(checks[key]['status'], 'not_applicable')
+            self.assertEqual(checks[key]['level'], 'not_applicable')
+            self.assertIn('validated content', checks[key]['observed'])
+        checks, report, _ = evaluate(central_caller('certification.yml'), {**central_files(), **SUPPORT_FILES}, {'validated_content_repositories': [SLUG]})
+        self.assertEqual(checks['changelog']['status'], 'fail')
+        self.assertEqual(checks['docs_lint']['status'], 'fail')
+
+    def test_tier_3_accepts_the_partner_checker_and_local_unit_tests(self):
+        root = f"""jobs:
+  certification:
+    uses: {PARTNER}/.github/workflows/certification-reusable.yml@v6
+  units:
+    steps: [{{run: make units}}]
+  integration:
+    steps: [{{run: ansible-test integration}}]
+"""
+        checks, report, _ = evaluate(root, {**PARTNER_FILES, **SUPPORT_FILES}, OTHER_TEAM)
+        self.assertEqual(checks['certification']['status'], 'pass')
+        self.assertIn('Partner certification checker', checks['certification']['observed'])
+        self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(checks['unit_core_versions']['status'], 'not_applicable')
+        self.assertEqual(checks['workflow_pins']['status'], 'not_applicable')
+        for key in ('changelog', 'docs_lint', 'sonarcloud'):
+            self.assertEqual(checks[key]['status'], 'recommended')
+            self.assertEqual(checks[key]['level'], 'recommended')
+            self.assertTrue(checks[key]['remediation_plan']['summary'].startswith('Recommended'))
+            self.assertIn('@' + 'a' * 40, checks[key]['remediation_plan']['example']['content'])
+        self.assertEqual(report['state'], 'compliant')
+
+    def test_tier_3_accepts_ansible_test_units_and_shared_callers(self):
+        nox = """jobs:
+  unit:
+    strategy: {matrix: {ansible: ['2.18', '2.20']}}
+    steps:
+      - uses: ansible-community/antsibull-nox@stable-1
+        with: {sessions: 'ansible-test-units-${{ matrix.ansible }}'}
+"""
+        for root in ("jobs: {test: {steps: [{run: ansible-test units --docker}]}}", unit_workflow(), nox, central_caller('certification.yml', 'units.yml')):
+            checks, _, _ = evaluate(root, central_files(), OTHER_TEAM)
+            self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(evaluate(nox)[0]['unit_tests']['status'], 'fail')
+        lint = "jobs: {lint: {steps: [{uses: ansible-community/antsibull-nox@stable-1, with: {sessions: ansible-lint}}]}}"
+        self.assertEqual(evaluate(lint, policy=OTHER_TEAM)[0]['unit_tests']['status'], 'fail')
+
+    def test_recommended_rows_do_not_call_the_shared_workflow_required(self):
+        checks, _, _ = evaluate(policy=OTHER_TEAM)
+        self.assertIn('Missing shared workflow: changelog.yml', checks['changelog']['observed'])
+        self.assertNotIn('required', checks['changelog']['observed'].split('.', 1)[1])
+        self.assertIn('Missing required shared workflow: changelog.yml', evaluate()[0]['changelog']['observed'])
+
+    def test_tier_3_accepts_a_workflow_named_for_unit_tests(self):
+        body = "jobs: {test: {steps: [{run: tox}]}}"
+        for path, text in (('.github/workflows/units.yml', body), ('.github/workflows/unit-tests.yaml', body),
+                           ('.github/workflows/ci.yml', 'name: Unit Tests\n' + body), ('.github/workflows/ci.yml', 'name: UnitTests\n' + body)):
+            checks, _, _ = evaluate(files={f'/repos/{SLUG}/contents/{path}': text}, policy=OTHER_TEAM)
+            self.assertEqual(checks['unit_tests']['status'], 'pass', path)
+        for path, text in (('.github/workflows/community.yml', body), ('.github/workflows/ci.yml', 'name: Opportunity\n' + body),
+                           ('.github/workflows/units.yml', 'jobs: {test: {if: false, steps: [{run: tox}]}}')):
+            checks, _, _ = evaluate(files={f'/repos/{SLUG}/contents/{path}': text}, policy=OTHER_TEAM)
+            self.assertEqual(checks['unit_tests']['status'], 'fail', path)
+        # Workflow names are not unit-test evidence outside tier 3.
+        checks, _, _ = evaluate(files={f'/repos/{SLUG}/contents/.github/workflows/units.yml': body})
+        self.assertEqual(checks['unit_tests']['status'], 'fail')
+
+    def test_tier_3_missing_certification_and_units_fail_with_all_accepted_options(self):
+        checks, report, _ = evaluate(policy=OTHER_TEAM)
+        self.assertEqual(report['state'], 'non_compliant')
+        for key, phrase in (('certification', 'partner certification checker'), ('unit_tests', 'make units')):
+            self.assertEqual(checks[key]['status'], 'fail')
+            self.assertIn(phrase, checks[key]['observed'])
+            self.assertIn(phrase, checks[key]['requirement'])
+            steps = ' '.join(checks[key]['remediation_plan']['steps'])
+            self.assertIn('Tier 3', steps)
+            self.assertIn(phrase, steps)
+            self.assertIn('easiest option', checks[key]['remediation_plan']['summary'])
+        # S2, S3 and S4 are untiered and remain required.
+        for key in ('integration_tests', 'dependabot', 'minimum_core_version'):
+            self.assertEqual(checks[key]['status'], 'fail')
+            self.assertEqual(checks[key]['level'], 'required')
+
+    def test_tier_3_shared_callers_must_still_be_sha_pinned(self):
+        root = central_caller('certification.yml', 'units.yml') + f'  changelog:\n    uses: {CENTRAL}/.github/workflows/changelog.yml@v1.0.0\n'
+        checks, report, _ = evaluate(root, central_files(), OTHER_TEAM)
+        self.assertEqual(checks['changelog']['status'], 'pass')
+        self.assertEqual(checks['workflow_pins']['status'], 'fail')
+        self.assertIn('changelog.yml@v1.0.0', checks['workflow_pins']['observed'])
+        self.assertEqual(report['state'], 'non_compliant')
+
+    def test_tier_3_recommended_checks_do_not_hide_unverified_required_checks(self):
+        checks, report, _ = evaluate(tree=APIError(403, 'Denied'), policy=OTHER_TEAM)
+        self.assertEqual(checks['certification']['status'], 'unknown')
+        self.assertEqual(checks['docs_lint']['status'], 'recommended')
+        self.assertEqual(checks['workflow_pins']['status'], 'unknown')
+
+    def test_tier_3_azure_certification_and_units_are_accepted(self):
+        pipeline = "steps: [{script: ansible-test units}, {script: ansible-test integration}]"
+        checks, _, _ = evaluate(files={f'/repos/{SLUG}/contents/azure-pipelines.yml': pipeline}, policy=OTHER_TEAM, workflows=[])
+        self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(checks['unit_tests']['evaluation_provider'], 'azure_pipelines')
+        self.assertEqual(checks['unit_core_versions']['status'], 'not_applicable')
+
+
 if __name__ == "__main__":
     unittest.main()

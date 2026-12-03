@@ -202,32 +202,71 @@ In Tiles, choose Floating window or In-tile panel for repository details. Both u
 
 **Download report**, beside the compliance totals, offers Markdown (.md) and CSV (.csv). Both contain one summary table with every collection's overall compliance and each requirement's result. Downloads always include all monitored collections, regardless of active filters.
 
-The Compliance tab evaluates **each check in its CI provider**. GitHub Actions implementations require matching reusable workflows from [collections-standards](https://github.com/eco-ansible-content/collections-standards) for certification, units/Core coverage, changelog, docs lint and SonarCloud; local GitHub equivalents do not satisfy those adoption requirements. Azure implementations instead use reachable pipeline commands/tasks and the explicit Azure version policy below. A mixed repository can satisfy different checks in different providers. Every collection must also declare `requires_ansible` in `meta/runtime.yml` at or above the configured minimum supported Core floor, currently **2.16**. The view retains category grouping, search, filters and sorting. Each repository's View report shows **Requirement**, **Current status**, and **Meets standard**, including the evaluated provider, evidence links and suggested fixes.
+Checks are grouped by team standard. Each requirement in View report carries its standard ID:
 
-**Copy results & fixes**, beside Close report, copies a concise Markdown report: the repository name, the complete requirements/current-status/results table, followed by instructions only for **failed** checks. Those instructions include the relevant file, steps, configuration examples, and central standards links. Passing, exempt, and unverified checks remain in the table without additional explanations or fix sections. Metadata, provider details, evidence traces, and repeated verification text stay out of the copied report. It copies the report that was opened, even if a newer snapshot loads in the background. If automatic clipboard access is blocked, selectable Markdown appears inside the report for manual copying.
+| ID | Applies to | Requirement | Dashboard checks |
+| --- | --- | --- | --- |
+| S1 | All repos, tiered | CI calls the shared workflows from collections-standards; exact requirements depend on the repository's tier. | Collection certification, Unit tests, Unit-test Ansible Core versions, Changelog fragment check, Documentation lint, SonarCloud workflow, Shared workflow commit pins |
+| S2 | All repos | Run integration tests in CI. | Integration tests |
+| S3 | All repos | Use Dependabot for GitHub Actions updates. | Dependabot for GitHub Actions |
+| S4 | All repos | Declare a minimum supported ansible-core version at or above the current floor. | Minimum supported Ansible Core |
+
+### S1 compliance tiers
+
+S1 follows the tiers in the [collection developer guide](https://github.com/eco-ansible-content/collections-standards/blob/main/ci-standards-collection-developer.md). Every repository is in exactly one tier:
+
+| Check | Tier 1 — Python, owned by our team | Tier 2 — PowerShell or validated content | Tier 3 — owned by another team |
+| --- | --- | --- | --- |
+| Collection certification | Shared caller | Shared caller | Any certification workflow: shared caller, partner certification checker, or Azure certification |
+| Unit tests | Shared caller | Not applicable | Any unit tests: shared caller, `make units`, `ansible-test units` (directly, through ansible-test-gh-action, or as an antsibull-nox `ansible-test-units` session), Azure units, or a workflow whose filename or `name:` contains unit/units |
+| Unit-test Ansible Core versions | Shared units | Not applicable | Not applicable |
+| Changelog fragment check | Shared caller | Shared caller | Recommended |
+| Documentation lint | Shared caller | Shared caller | Recommended |
+| SonarCloud workflow | Shared caller | Not applicable | Recommended |
+| Shared workflow commit pins | Required | Required | Required for every shared caller in use; not applicable when there are none |
+
+S2, S3 and S4 are not tiered: they apply to every repository in the same way.
+
+A recommended check shows **Pass** when met and a neutral **Recommended** result when it is not. Recommended results never make a repository Non-compliant or Not verified, and they are not counted in **Standards met**. Their fix instructions remain in View report, and Copy results & fixes lists them under **Recommended improvements**. The Compliance view has a **Tier** filter that works together with search, domain, contributor, status and My Repos. Downloads include a Tier column.
+
+Tiers come from explicit lists in `compliance` in config/repos.json. A repository may appear in at most one list; any repository on none of them is tier 1.
+
+| Key | Tier |
+| --- | --- |
+| `powershell_repositories` | Tier 2 — PowerShell collection |
+| `validated_content_repositories` | Tier 2 — validated content (always owned by our team) |
+| `other_team_repositories` | Tier 3 — owned by another team, whatever kind of collection |
+
+Each report records `tier`, `tier_label`, `collection_kind` and `owned` (false only for tier 3), and each check records its `standard` and `level` (`required`, `recommended` or `not_applicable`).
+
+### Providers and shared workflows
+
+The Compliance tab evaluates **each check in its CI provider**. In tiers 1 and 2, GitHub Actions implementations require matching reusable workflows from [collections-standards](https://github.com/eco-ansible-content/collections-standards) for certification, units/Core coverage, changelog, docs lint and SonarCloud; local GitHub equivalents do not satisfy those adoption requirements. Tier 3 relaxes certification and unit tests as described above. Azure implementations instead use reachable pipeline commands/tasks and the explicit Azure version policy below. A mixed repository can satisfy different checks in different providers. Every collection must also declare `requires_ansible` in `meta/runtime.yml` at or above the configured minimum supported Core floor, currently **2.16**. The view retains category grouping, search, filters and sorting. Each repository's View report shows **Requirement**, **Current status**, and **Meets standard**, including the evaluated provider, evidence links and suggested fixes.
+
+**Copy results & fixes**, beside Close report, copies a concise Markdown report: the repository name and tier, the complete requirements/current-status/results table, followed by instructions only for **failed** checks and then for unmet **recommended** checks. Those instructions include the relevant file, steps, configuration examples, and central standards links. Passing, exempt, and unverified checks remain in the table without additional explanations or fix sections. Metadata, provider details, evidence traces, and repeated verification text stay out of the copied report. It copies the report that was opened, even if a newer snapshot loads in the background. If automatic clipboard access is blocked, selectable Markdown appears inside the report for manual copying.
 
 Failed requirements include **Fix instructions** with the candidate file, steps and verification. GitHub guidance links exclusively to collections-standards and supplies the **latest full main commit SHA resolved once per collection run**; unresolved targets/pins get no speculative caller. Azure guidance names the existing pipeline/template/script and lists exact missing versions or components, without prescribing GitHub reusable-workflow syntax. Both preserve platform, runner, credentials and unrelated jobs. A missing check with no known owner in mixed CI offers explicitly labeled GitHub and Azure options. Incomplete evidence gets investigation guidance. Other collections are not offered as examples. Instructions never modify monitored repositories.
 
 | What is tracked | What the report shows | Requirement |
 | --- | --- | --- |
-| Collection certification | GitHub caller adoption, or Azure components and required/detected/missing sanity versions. | GitHub: central certification.yml. Azure: collection build, galaxy-importer validation, ansible-lint and ansible-test sanity across the configured certification and additional sanity Core series. Versions below an explicit declared support floor are omitted for certification. |
-| Unit tests | GitHub caller adoption, or Azure unit invocation. | GitHub: central units.yml. Azure: reachable ansible-test units or established make units entry point. |
-| Unit-test Ansible Core versions | GitHub delegates coverage to shared units; Azure lists required, detected and missing series. | GitHub: central units.yml. Azure: every series in compliance.azure_pipelines.unit_core_versions must be bound to unit-test configuration. Patch pins cover their stable series; milestone does not replace devel. Integration coverage cannot fill unit gaps. |
+| Collection certification | GitHub caller adoption, or Azure components and required/detected/missing sanity versions. | GitHub: central certification.yml (tier 3 also accepts the partner certification checker). Azure: collection build, galaxy-importer validation, ansible-lint and ansible-test sanity across the configured certification and additional sanity Core series. Versions below an explicit declared support floor are omitted for certification. |
+| Unit tests | GitHub caller adoption, or Azure unit invocation. | GitHub: central units.yml (tier 3 also accepts make units, ansible-test units, or a unit/units-named workflow). Azure: reachable ansible-test units or established make units entry point. Not applicable in tier 2. |
+| Unit-test Ansible Core versions | GitHub delegates coverage to shared units; Azure lists required, detected and missing series. | GitHub: central units.yml. Azure: every series in compliance.azure_pipelines.unit_core_versions must be bound to unit-test configuration. Patch pins cover their stable series; milestone does not replace devel. Integration coverage cannot fill unit gaps. Not applicable in tiers 2 and 3. |
 | Integration tests | Detected testing mode and provider; source links and resolved Azure invocation chains. Execution and target coverage remain unverified. | Use an accepted action, reusable workflow, make integration, or ansible-test integration/windows-integration/network-integration. No specific Core-version set is required. |
 | Changelog fragment check | GitHub caller adoption, or reachable Azure validator. | GitHub: central changelog.yml. Azure: antsibull-changelog lint or make changelog-check/changelog-lint. Actual PR-fragment enforcement must also be verified by maintainers. |
 | Documentation lint | GitHub caller adoption, or Azure plugin-doc lint command. | GitHub: central docs-lint.yml. Azure: antsibull-docs lint-collection-docs with --plugin-docs. |
-| SonarCloud workflow | GitHub caller adoption, or Azure scanner task lifecycle. | GitHub: central sonarcloud.yml. Azure: SonarCloudPrepare, SonarCloudAnalyze and SonarCloudPublish tasks in the same job. PowerShell profiles are exempt. Secrets, coverage content and the quality gate are not verified. |
+| SonarCloud workflow | GitHub caller adoption, or Azure scanner task lifecycle. | GitHub: central sonarcloud.yml. Azure: SonarCloudPrepare, SonarCloudAnalyze and SonarCloudPublish tasks in the same job. Not applicable in tier 2; recommended in tier 3. Secrets, coverage content and the quality gate are not verified. |
 | Dependabot for GitHub Actions | Whether Dependabot configuration contains the github-actions ecosystem. | Required where GitHub workflow files exist; not applicable to Azure-only configuration. Preserve other dependency ecosystems. |
-| Minimum supported Ansible Core | The requires_ansible declaration from meta/runtime.yml and whether its full stable-version range meets the current floor. | Declare a range that excludes stable Core versions below **2.16**, for example >=2.16.0. Applies to all collections, including PowerShell profiles. |
-| Shared workflow commit pins | Every inspected collections-standards caller's ref and whether complete discovery confirms full-SHA pins. | Every central caller must use a full 40-character SHA, including in mixed CI. Azure jobs themselves need no GitHub pins. No central callers in an inspected Azure/mixed repository means not applicable; incomplete discovery remains unverified. |
+| Minimum supported Ansible Core | The requires_ansible declaration from meta/runtime.yml and whether its full stable-version range meets the current floor. | Declare a range that excludes stable Core versions below **2.16**, for example >=2.16.0. Applies to all collections in every tier. |
+| Shared workflow commit pins | Every inspected collections-standards caller's ref and whether complete discovery confirms full-SHA pins. | Every central caller must use a full 40-character SHA in every tier, including optional callers in tier 3 and mixed CI. Azure jobs themselves need no GitHub pins. No central callers in an inspected Azure/mixed or tier 3 repository means not applicable; incomplete discovery remains unverified. |
 
-**Results:** green **Compliant** means all applicable requirements are met; red **Non-compliant** means there are confirmed gaps. **Not verified** identifies incomplete/dynamic evidence or a required central workflow that is not reusable. A report can include both confirmed gaps and unverified requirements. PowerShell module collections are exempt from unit tests, their Core-version requirement, and SonarCloud; reports show those rows as **Not applicable**.
+**Results:** green **Compliant** means all required checks are met; red **Non-compliant** means there are confirmed gaps. **Not verified** identifies incomplete/dynamic evidence or a required central workflow that is not reusable. A report can include both confirmed gaps and unverified requirements. Checks that a tier does not require show **Not applicable**; unmet tier 3 recommendations show **Recommended**.
 
-Configure explicit PowerShell exemptions in `compliance.powershell_repositories` in config/repos.json. All other repositories use the standard profile. Applicability is an explicit policy choice, rather than a guess based on the repository's dominant language. Legacy `required_core_versions` settings no longer grant a pass or set a local compliance version floor.
+Tier membership is an explicit policy choice in config/repos.json, rather than a guess based on the repository's dominant language, its domain group or its contributor assignments. Legacy `required_core_versions` settings no longer grant a pass or set a local compliance version floor.
 
 `compliance.minimum_core_version` sets the **declared support floor**, separately from the test matrix owned by shared `units.yml`. Version ranges are parsed with the pinned `packaging` library: a range that still allows older stable versions fails, and contradictory ranges do not pass. Missing metadata/declarations fail; unreadable or malformed metadata and unresolved/prerelease expressions remain Not verified. Fix instructions preserve other runtime metadata and ask maintainers to declare their accurately supported range rather than infer support from CI.
 
-**CI providers are selected per check**, independently of domain or PowerShell exemptions. An explicit `compliance.check_providers["owner/repo"]["check_id"]` assignment takes precedence. Otherwise a verified central counterpart selects GitHub; recognized Azure evidence selects Azure; recognized local GitHub evidence selects GitHub (where central adoption remains required). With no implementation evidence, a single detected provider owns the gap; mixed CI offers both options. Positive evidence is retained when unrelated paths in the other provider are unresolved. The `azure.azcollection` display name is not evidence that a repository uses Azure Pipelines.
+**CI providers are selected per check**, independently of domain or tier. An explicit `compliance.check_providers["owner/repo"]["check_id"]` assignment takes precedence. Otherwise a verified central counterpart selects GitHub; recognized Azure evidence selects Azure; recognized local GitHub evidence selects GitHub (where central adoption remains required). With no implementation evidence, a single detected provider owns the gap; mixed CI offers both options. Positive evidence is retained when unrelated paths in the other provider are unresolved. The `azure.azcollection` display name is not evidence that a repository uses Azure Pipelines.
 
 `compliance.azure_pipelines` in config/repos.json is the single maintained Azure version-policy source. Its `policy_source` identifies the central guide revision used to align these equivalent checks; it does not imply the central workflows can run in Azure. Review this policy when the central standards change. Missing/incomplete version policy yields **Not verified**.
 
@@ -267,8 +306,8 @@ The shared workflow must declare `on: workflow_call`. A reusable-workflow job us
 | `certification.yml` | Satisfies collection certification. |
 | `units.yml` | Satisfies unit tests and delegates Core-version policy to the shared workflow. Detected matrix versions remain visible as supporting information. |
 | `changelog.yml` | Satisfies changelog fragment validation. |
-| `docs-lint.yml` | Satisfies documentation lint; required for every collection. |
-| `sonarcloud.yml` | Satisfies SonarCloud workflow adoption; exempt for explicit PowerShell profiles. |
+| `docs-lint.yml` | Satisfies documentation lint; required in tiers 1 and 2, recommended in tier 3. |
+| `sonarcloud.yml` | Satisfies SonarCloud workflow adoption; required in tier 1, recommended in tier 3, not applicable in tier 2. |
 
 `gh-workflow-lint.yml` is internal CI for the collections-standards repository. It is excluded from collection compliance requirements and the shared-workflow pinning check. Its presence or lack of workflow_call does not block collection compliance.
 

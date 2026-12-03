@@ -93,6 +93,7 @@ h1 { font-family: "Red Hat Display", sans-serif; font-size: 36px; line-height: 1
 .for-me-picker p, .personal-filter-feedback { flex-basis: 100%; margin: 0; font-size: 14px; color: var(--muted); }
 .personal-filter-feedback { padding: 12px 24px 0; }
 .toolbar { padding: 24px 24px 16px; display: grid; grid-template-columns: minmax(280px, 1fr) repeat(4, minmax(130px, 176px)); gap: 16px; align-items: end; }
+@media (min-width: 1151px) { .toolbar:has(#tier-control:not([hidden])) { grid-template-columns: minmax(240px, 1fr) repeat(5, minmax(120px, 176px)); } }
 .toolbar label { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 500; color: var(--ink); min-width: 0; }
 .toolbar input, .toolbar select { width: 100%; min-width: 0; height: 48px; padding: 8px 12px; font-size: 16px; border-radius: 0; }
 .main-contributors { margin-top: 24px; }
@@ -118,7 +119,7 @@ h1 { font-family: "Red Hat Display", sans-serif; font-size: 36px; line-height: 1
 .badge.failing { color: var(--failure); }
 .badge.running { color: var(--info); }
 .badge.unknown, .badge.error { color: var(--warning); }
-.badge.no_ci { color: var(--muted); }
+.badge.no_ci, .badge.recommended { color: var(--muted); }
 .core-versions { margin: 0; font-size: 14px; }
 .core-versions > div { display: flex; gap: 8px; align-items: baseline; }
 .core-versions dt { color: var(--muted); min-width: 66px; }
@@ -391,9 +392,11 @@ html:has(.repository-dialog[open]) { overflow: hidden; }
 .compliance-report-table th, .compliance-report-table td { text-align: left; vertical-align: top; padding: 16px; border-block: 1px solid var(--border); overflow-wrap: anywhere; }
 .compliance-report-table thead { background: var(--raised); }
 .compliance-report-table th:first-child { width: 28%; }
-.compliance-report-table th:last-child { width: 150px; }
+.compliance-report-table th:last-child { width: 170px; }
+.compliance-report-table .badge { white-space: nowrap; }
 .compliance-report-table tbody th { font-weight: 500; }
 .compliance-report-table tbody th p { font-weight: 400; margin-bottom: 0; }
+.compliance-standard { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--rh-border-radius-default); color: var(--muted); font-size: 12px; font-weight: 500; line-height: 18px; vertical-align: 1px; }
 .compliance-report-table td p:first-child { margin-top: 0; }
 .compliance-report-table .sources:empty { display: none; }
 .compliance-providers { margin-bottom: 24px; overflow-wrap: anywhere; }

@@ -64,6 +64,22 @@ class RemediationTests(unittest.TestCase):
                 self.assertNotIn('microsoft.mecm', str(plan))
                 self.assertTrue(any('snapshot collected after the merge' in step for step in plan['verification']))
 
+    def test_tier_3_flexible_fixes_list_alternatives_and_are_not_blocked_by_a_central_workflow(self):
+        policy = {"other_team_repositories": ["example/collection"]}
+        check = {"id": "certification", "title": "Collection certification", "status": "fail", "observed": "Missing", "sources": []}
+        blocked = build_remediation(self.repo, check, [], {}, "head", LATEST_SHA, "not_reusable")
+        self.assertIn("Make central certification.yml reusable", blocked["summary"])
+        plan = build_remediation(self.repo, check, [], policy, "head", LATEST_SHA, "not_reusable")
+        self.assertNotIn("Make central", plan["summary"])
+        self.assertIn("partner certification checker", plan["steps"][0])
+        self.assertNotIn("example", plan)
+        plan = self.plan("unit_tests", policy=policy)
+        self.assertIn("make units", plan["steps"][0])
+        self.assertIn("easiest option", plan["summary"])
+        self.assertTrue(document(plan["example"]["content"])["jobs"]["units"]["uses"].endswith("@" + LATEST_SHA))
+        for kind in ("changelog", "docs_lint", "sonarcloud", "unit_core_versions"):
+            self.assertFalse(any("Tier 3" in step for step in self.plan(kind, policy=policy)["steps"]))
+
     def test_passing_and_exempt_checks_have_no_fix(self):
         for status in ("pass", "not_applicable"):
             self.assertIsNone(self.plan("unit_tests", status=status))
