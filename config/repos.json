@@ -78,40 +78,12 @@
   },
   "refresh_minutes": 30,
   "compliance": {
-    "repository_tiers": {
-      "ansible-collections/vmware.vmware": 1,
-      "ansible-collections/vmware.vmware_rest": 1,
-      "ansible-collections/ansible.proxmox": 1,
-      "CiscoDevNet/intersight-ansible": 1,
-      "ansible-collections/ansible.windows": 2,
-      "ansible-collections/microsoft.ad": 2,
-      "ansible-collections/microsoft.iis": 2,
-      "ansible-collections/microsoft.mecm": 2,
-      "ansible-collections/microsoft.scom": 2,
-      "ansible-collections/microsoft.scvmm": 2,
-      "ansible-collections/microsoft.hyperv": 2,
-      "ansible-collections/microsoft.wsl": 2,
-      "ansible-collections/splunk.es": 1,
-      "ansible-collections/splunk.enterprise": 1,
-      "ansible-collections/splunk.itsi": 1,
-      "ansible-collections/servicenow.itsm": 1,
-      "ansible-collections/azure": 3,
-      "ansible-collections/google.cloud": 3,
-      "ansible-collections/ansible.oci": 1,
-      "ansible-collections/ansible.mysql": 1,
-      "ansible-collections/ansible.mariadb": 1,
-      "redhat-cop/infra.windows_ops": 2,
-      "redhat-cop/infra.mecm_ops": 2,
-      "redhat-cop/cloud.vmware_ops": 2,
-      "redhat-cop/cloud.azure_ops": 2,
-      "redhat-cop/cloud.gcp_ops": 2
-    },
     "excluded_repositories": {
       "ansible/splunk-eda-ta": "EDA Technology Add-on; not an Ansible collection."
     },
     "minimum_core_version": "2.16",
     "azure_pipelines": {
-      "policy_source": "https://github.com/eco-ansible-content/collections-standards/blob/49c5370064753b62b01792f25473cf58b05b5d47/ci-standards-collection-developer.md",
+      "policy_source": "https://github.com/eco-ansible-content/collections-standards/blob/2e0a0b6a1d31797c3acc1aa3f2306ffe802dbb4d/ci-standards-collection-developer.md",
       "certification_core_versions": ["2.16", "2.18", "2.20"],
       "sanity_core_versions": ["2.19", "2.21", "2.22", "devel"],
       "unit_core_versions": ["2.16", "2.18", "2.19", "2.20", "2.21", "2.22", "devel"]
@@ -127,6 +99,19 @@
       "ansible-collections/microsoft.scvmm",
       "ansible-collections/microsoft.hyperv",
       "ansible-collections/microsoft.wsl"
+    ],
+    "validated_content_repositories": [
+      "redhat-cop/infra.windows_ops",
+      "redhat-cop/infra.mecm_ops",
+      "redhat-cop/cloud.vmware_ops",
+      "redhat-cop/cloud.azure_ops",
+      "redhat-cop/cloud.gcp_ops"
+    ],
+    "other_team_repositories": [
+      "ansible-collections/azure",
+      "ansible-collections/google.cloud",
+      "ansible-collections/ansible.mysql",
+      "ansible-collections/ansible.mariadb"
     ]
   }
 }

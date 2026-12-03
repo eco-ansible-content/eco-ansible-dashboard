@@ -38,7 +38,8 @@ const statusIcons = {
   running: '<circle cx="8" cy="8" r="6.2"/><path d="M8 4.3V8l2.5 1.5"/>',
   unknown: '<path d="m8 1.5 7 12H1zM8 6v3.2m0 2v.2"/>',
   error: '<path d="m8 1.5 7 12H1zM8 6v3.2m0 2v.2"/>',
-  no_ci: '<circle cx="8" cy="8" r="6.2"/><path d="M4.5 8h7"/>'
+  no_ci: '<circle cx="8" cy="8" r="6.2"/><path d="M4.5 8h7"/>',
+  recommended: '<circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v4M8 4.6v.2"/>'
 };
 function badge(state) {
   const known = labels[state] ? state : "unknown";
@@ -163,44 +164,38 @@ function snapshotIsStale(snapshot) {
 }
 function complianceState(repo) { return repo.compliance?.state || "unknown"; }
 function complianceRepositories(snapshot) { return (snapshot?.repositories || []).filter(repo => complianceState(repo) !== "excluded"); }
-function requirementLevel(check) { return ["required", "recommended", "informational", "not_applicable"].includes(check.level) ? check.level : "required"; }
-function levelName(check) {
-  if (check.status === "not_applicable" && requirementLevel(check) !== "informational") return "Not applicable";
-  return {required: "Required", recommended: "Recommended", informational: "Informational", not_applicable: "Not applicable"}[requirementLevel(check)];
+function complianceTierLabel(report) {
+  return report?.tier_label || (report?.profile === "powershell" ? "PowerShell collection" : report ? "Standard profile" : "");
 }
-function requiredCheck(check) { return requirementLevel(check) === "required"; }
-function complianceProfile(report) {
-  if (!report?.tier) return report?.profile === "powershell" ? "PowerShell collection" : "Standard profile";
-  const kind = report.tier === 3 ? "Owned by another team" : report.profile === "validated_content" ? "Validated content" : report.profile === "powershell" ? "Team-owned PowerShell" : "Team-owned Python";
-  return `Tier ${report.tier} · ${kind}`;
-}
-function complianceBadge(state, check = false, level = "required") {
-  if (check && level === "recommended" && state === "fail") return '<span class="badge unknown">Not met</span>';
-  const meanings = check ? {pass: ["passing", "Yes"], fail: ["failing", "No"], not_applicable: ["no_ci", "Not applicable"], unknown: ["unknown", "Not verified"]}
+function complianceBadge(state, check = false) {
+  const meanings = check ? {pass: ["passing", "Yes"], fail: ["failing", "No"], not_applicable: ["no_ci", "Not applicable"], recommended: ["recommended", "Recommended"], unknown: ["unknown", "Not verified"]}
     : {compliant: ["passing", "Compliant"], non_compliant: ["failing", "Non-compliant"], unknown: ["unknown", "Not verified"]};
   const [style, name] = meanings[state] || meanings.unknown;
   return `<span class="badge ${style}"><svg class="status-icon" viewBox="0 0 16 16" aria-hidden="true">${statusIcons[style]}</svg>${name}</span>`;
 }
 function complianceRow(repo) {
-  const report = repo.compliance, checks = report?.checks || [], applicable = checks.filter(check => requiredCheck(check) && check.status !== "not_applicable");
+  const report = repo.compliance, checks = report?.checks || [];
+  // Recommended checks, met or not, never count towards the required standards.
+  const applicable = checks.filter(check => check.status !== "not_applicable" && check.status !== "recommended" && check.level !== "recommended");
   const passed = applicable.filter(check => check.status === "pass").length;
-  const gaps = applicable.filter(check => check.status === "fail"), unknown = applicable.filter(check => check.status === "unknown");
-  const exempt = checks.filter(check => check.status === "not_applicable" && requirementLevel(check) !== "informational").length;
-  const recommendations = checks.filter(check => requirementLevel(check) === "recommended" && ["fail", "unknown"].includes(check.status)).length;
+  const exempt = checks.filter(check => check.status === "not_applicable").length, recommended = checks.filter(check => check.status === "recommended").length;
+  const gaps = checks.filter(check => check.status === "fail"), unknown = checks.filter(check => check.status === "unknown");
   const missing = gaps.length || unknown.length ? [...gaps.map(check => check.title), ...unknown.map(check => `${check.title} (not verified)`)].join(" · ")
-    : report ? report.tier ? "All required standards met" : "All applicable standards met" : "Collect a new snapshot to evaluate this repository";
-  return `<article class="compliance-row"><div class="compliance-identity"><h3 class="repo-title">${link(repo.url, repo.display_name || repo.name, "repo-name")}</h3><div class="repo-owner">${escape(repo.full_name.split("/")[0])}</div>${report?.providers?.length ? `<div class="repo-owner">${escape(report.providers.map(provider => provider.name).join(" · "))}</div>` : ""}</div>
-    <div class="compliance-result">${complianceBadge(complianceState(repo))}${report?.tier ? `<div class="cell-note">${escape(complianceProfile(report))}</div>` : ""}</div>
-    <div class="compliance-progress"><span class="compliance-mobile-label">${report?.tier ? "Required standards met" : "Standards met"}</span>${report ? `${passed} of ${applicable.length}` : "—"}${exempt ? `<span class="cell-note">${exempt} exempt</span>` : ""}${recommendations ? `<span class="cell-note">${recommendations} recommended ${recommendations === 1 ? "improvement" : "improvements"}</span>` : ""}</div>
+    : report ? `All ${report.tier ? "required" : "applicable"} standards met` : "Collect a new snapshot to evaluate this repository";
+  const notes = [exempt ? `${exempt} exempt` : "", recommended ? `${recommended} recommended` : ""].filter(Boolean).map(note => `<span class="cell-note">${note}</span>`).join("");
+  return `<article class="compliance-row"><div class="compliance-identity"><h3 class="repo-title">${link(repo.url, repo.display_name || repo.name, "repo-name")}</h3><div class="repo-owner">${escape(repo.full_name.split("/")[0])}</div>${report?.tier_label ? `<div class="repo-owner">${escape(report.tier_label)}</div>` : ""}${report?.providers?.length ? `<div class="repo-owner">${escape(report.providers.map(provider => provider.name).join(" · "))}</div>` : ""}</div>
+    <div class="compliance-result">${complianceBadge(complianceState(repo))}</div>
+    <div class="compliance-progress"><span class="compliance-mobile-label">Standards met</span>${report ? `${passed} of ${applicable.length}` : "—"}${notes}</div>
     <div class="compliance-gaps"><span class="compliance-mobile-label">Missing or unverified</span>${escape(missing)}</div>
     <button type="button" data-compliance-report="${escape(repo.full_name)}" aria-label="View compliance report for ${escape(repo.name)}">View report</button></article>`;
 }
 function renderCompliance(all, query, domain) {
-  const status = byId("compliance-status").value;
+  const status = byId("compliance-status").value, tier = byId("tier").value;
   const rows = all.filter(repo => (!domain || repo.group === domain)
     && matchesContributor(repo)
     && (status === "all" || complianceState(repo) === status)
-    && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description || ""} ${contributorSearchText(repo)} ${(repo.compliance?.checks || []).filter(check => check.status !== "pass").map(check => check.title).join(" ")}`.toLowerCase().includes(query));
+    && (!tier || String(repo.compliance?.tier) === tier)
+    && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description || ""} ${contributorSearchText(repo)} ${repo.compliance?.tier_label || ""} ${(repo.compliance?.checks || []).filter(check => check.status !== "pass").map(check => check.title).join(" ")}`.toLowerCase().includes(query));
   rows.sort((a,b) => {
     const sort = byId("sort").value;
     const order = {non_compliant: 0, unknown: 1, compliant: 2};
@@ -210,19 +205,18 @@ function renderCompliance(all, query, domain) {
     return delta || a.full_name.localeCompare(b.full_name);
   });
   const groups = [...new Set([...(view.snapshot.groups || []), ...rows.map(repo => repo.group || "Ungrouped")])];
-  const headings = '<div class="compliance-columns" aria-hidden="true"><span>Repository</span><span>Compliance</span><span>Required checks met</span><span>Missing or unverified</span><span>Report</span></div>';
+  const headings = '<div class="compliance-columns" aria-hidden="true"><span>Repository</span><span>Compliance</span><span>Standards met</span><span>Missing or unverified</span><span>Report</span></div>';
   byId("compliance-list").innerHTML = rows.length ? headings + groups.map(group => {
     const members = rows.filter(repo => (repo.group || "Ungrouped") === group);
     return members.length ? `<section class="domain-group" aria-label="${escape(group)} compliance"><div class="domain-heading"><h2>${escape(group)}</h2><span>${members.length} ${members.length === 1 ? "repository" : "repositories"}</span></div><div class="repo-grid compliance-grid">${members.map(complianceRow).join("")}</div></section>` : "";
-  }).join("") : empty("No matching repositories", "Try another search, domain, or compliance status filter.");
+  }).join("") : empty("No matching repositories", "Try another search, domain, tier, or compliance status filter.");
   byId("shown-count").textContent = `Showing ${rows.length} of ${all.length} repositories`;
 }
 let complianceReturnTarget = null, complianceReportContext = null;
 function closeComplianceReport() { byId("compliance-dialog").close(); }
 function complianceRequirement(check, report) {
-  if (check.status === "not_applicable" && (!check.level || check.level === "required")) return "This requirement does not apply to this collection or CI configuration.";
-  if (check.requirement) return check.requirement;
   if (check.status === "not_applicable") return "This requirement does not apply to this collection or CI configuration.";
+  if (check.requirement) return check.requirement;
   if (check.basis === "centralized_workflow" && check.title === "Unit-test Ansible Core versions") return "Core-version coverage is maintained by the shared units workflow.";
   const requirements = {
     "Collection certification": "Call collections-standards/.github/workflows/certification.yml.",
@@ -231,7 +225,7 @@ function complianceRequirement(check, report) {
     "Unit-test Ansible Core versions": "Delegate Core-version coverage to collections-standards/.github/workflows/units.yml. Local version matrices do not satisfy this requirement.",
     "Changelog fragment check": "Call collections-standards/.github/workflows/changelog.yml.",
     "Documentation lint": "Call collections-standards/.github/workflows/docs-lint.yml.",
-    "SonarCloud workflow": "Call collections-standards/.github/workflows/sonarcloud.yml. PowerShell collections are exempt.",
+    "SonarCloud workflow": "Call collections-standards/.github/workflows/sonarcloud.yml. Tier 2 repositories are exempt.",
     "Dependabot for GitHub Actions": "Configure Dependabot updates for github-actions.",
     "Minimum supported Ansible Core": `Declare requires_ansible in meta/runtime.yml with no stable versions below Core ${report?.minimum_core_version || "2.16"}.`,
     "Shared workflow commit pins": "Pin every collections-standards jobs.<job>.uses call to a full 40-character commit SHA.",
@@ -251,19 +245,18 @@ function complianceFixInstructions(check) {
   const plan = check.remediation_plan;
   if (!plan) return "";
   const steps = items => `<ol>${(items || []).map(step => `<li>${escape(step)}</li>`).join("")}</ol>`;
-  return `<details class="compliance-fix-instructions"><summary>${requirementLevel(check) === "recommended" ? "Optional guidance" : "Fix instructions"}</summary>${plan.file ? `<p><strong>File:</strong> <code>${escape(plan.file)}</code></p>` : ""}${steps(plan.steps)}${plan.example ? `<pre><code>${escape(plan.example.content)}</code></pre>` : ""}${plan.verification?.length ? `<h4>Verify the change</h4>${steps(plan.verification)}` : ""}<div class="sources">${(plan.references || []).map(source => link(source.url, source.label)).join("")}</div></details>`;
+  return `<details class="compliance-fix-instructions"><summary>Fix instructions</summary>${plan.file ? `<p><strong>File:</strong> <code>${escape(plan.file)}</code></p>` : ""}${steps(plan.steps)}${plan.example ? `<pre><code>${escape(plan.example.content)}</code></pre>` : ""}${plan.verification?.length ? `<h4>Verify the change</h4>${steps(plan.verification)}` : ""}<div class="sources">${(plan.references || []).map(source => link(source.url, source.label)).join("")}</div></details>`;
 }
 function teamComplianceReport(snapshot, format) {
   if (!["md", "csv"].includes(format)) throw Error("Choose Markdown or CSV.");
   const repositories = complianceRepositories(snapshot);
   if (!repositories?.length) throw Error("Load repository data before downloading a report.");
-  const names = {pass: "Pass", fail: "Fail", not_applicable: "Not applicable", compliant: "Compliant", non_compliant: "Non-compliant"};
+  const names = {pass: "Pass", fail: "Fail", not_applicable: "Not applicable", recommended: "Recommended", compliant: "Compliant", non_compliant: "Non-compliant"};
   const label = status => names[status] || "Not verified";
   const requirements = [...new Set(repositories.flatMap(repo => (repo.compliance?.checks || []).map(check => check.title)))];
-  const hasTiers = repositories.some(repo => repo.compliance?.tier);
-  const rows = [["Repository", "Domain", ...(hasTiers ? ["Tier"] : []), "Compliance", ...requirements], ...repositories.map(repo => [
-    repo.full_name || repo.name, repo.group, ...(hasTiers ? [repo.compliance?.tier || "Not assigned"] : []), label(complianceState(repo)),
-    ...requirements.map(title => { const check = repo.compliance?.checks?.find(check => check.title === title); return label(check?.status) + (check && ["recommended", "informational"].includes(requirementLevel(check)) ? ` (${levelName(check).toLowerCase()})` : ""); }),
+  const rows = [["Repository", "Domain", "Tier", "Compliance", ...requirements], ...repositories.map(repo => [
+    repo.full_name || repo.name, repo.group, repo.compliance?.tier ? `Tier ${repo.compliance.tier}` : "Not available", label(complianceState(repo)),
+    ...requirements.map(title => label(repo.compliance?.checks?.find(check => check.title === title)?.status)),
   ])];
   const collected = new Date(snapshot.generated_at);
   const date = Number.isNaN(collected.getTime()) ? null : collected.toISOString();
@@ -319,40 +312,35 @@ document.addEventListener("click", event => {
   if (!byId("report-download").contains(event.target)) byId("report-download").open = false;
 });
 
-function failedRequiredChecks(checks) {
-  const failed = checks.filter(check => check.status === "fail" && requiredCheck(check));
-  const units = failed.find(check => check.id === "unit_tests"), versions = failed.find(check => check.id === "unit_core_versions");
-  const plan = units?.remediation_plan, other = versions?.remediation_plan;
-  if (!plan?.example?.content || plan.example.content !== other?.example?.content || plan.file !== other.file) return failed;
-  return failed.filter(check => check !== versions).map(check => check !== units ? check : {...units,
-    title: `${units.title} / ${versions.title}`,
-    remediation_plan: {...plan, steps: [...new Set([...(plan.steps || []), ...(other.steps || [])])]}});
-}
 function complianceReportMarkdown(repo) {
   const report = repo.compliance, checks = report?.checks || [];
   const text = value => String(value ?? "").replace(/\r\n?/g, "\n");
   const cell = value => text(value).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n/g, "<br>");
-  const resultName = status => ({pass: "Pass", fail: "Fail", unknown: "Not verified", not_applicable: "Not applicable", compliant: "Compliant", non_compliant: "Non-compliant"}[status] || "Not verified");
+  const resultName = status => ({pass: "Pass", fail: "Fail", unknown: "Not verified", not_applicable: "Not applicable", recommended: "Recommended", compliant: "Compliant", non_compliant: "Non-compliant"}[status] || "Not verified");
   const lines = [`# Compliance results: ${text(repo.full_name)}`, ""];
   if (!report) return lines.concat("No compliance results are available in this snapshot.", "").join("\n");
-  lines.push("## Requirements and results", "", report.tier ? "| Requirement | Level | Current status | Result |" : "| Requirement | Current status | Result |", report.tier ? "| --- | --- | --- | --- |" : "| --- | --- | --- |");
-  for (const check of checks) lines.push(`| ${cell(check.title)} | ${report.tier ? levelName(check) + " | " : ""}${cell(check.observed)} | ${resultName(check.status)} |`);
-  const failed = failedRequiredChecks(checks);
-  if (failed.length) lines.push("", "## How to fix failed checks");
-  for (const check of failed) {
-    lines.push("", `### ${text(check.title)}`, "");
-    const plan = check.remediation_plan;
-    if (plan) {
-      if (plan.file) lines.push(`File: ${text(plan.file)}`, "");
-      lines.push(...(plan.steps || []).map((step, index) => `${index + 1}. ${text(step)}`));
-      if (plan.example) {
-        const code = text(plan.example.content), fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map(match => match[0].length + 1)));
-        lines.push("", fence + (plan.example.language || ""), code.trimEnd(), fence);
-      }
-      if (plan.references?.length) lines.push("", ...plan.references.map(source => `- Standards guidance: ${text(source.label)} — ${text(source.url)}`));
-    } else lines.push(text(check.remediation || "Review the missing configuration for this requirement."));
+  if (report.tier_label) lines.push(text(report.tier_label), "");
+  lines.push("## Requirements and results", "", "| Requirement | Current status | Result |", "| --- | --- | --- |");
+  for (const check of checks) lines.push(`| ${cell(check.title)} | ${cell(check.observed)} | ${resultName(check.status)} |`);
+  const failed = checks.filter(check => check.status === "fail"), recommended = checks.filter(check => check.status === "recommended");
+  const sections = [["How to fix failed checks", failed], ["Recommended improvements", recommended]];
+  for (const [heading, group] of sections) {
+    if (group.length) lines.push("", `## ${heading}`);
+    for (const check of group) appendCopiedFix(lines, check, text);
   }
   return lines.join("\n").trimEnd() + "\n";
+}
+function appendCopiedFix(lines, check, text) {
+  lines.push("", `### ${text(check.title)}`, "");
+  const plan = check.remediation_plan;
+  if (!plan) { lines.push(text(check.remediation || "Review the missing configuration for this requirement.")); return; }
+  if (plan.file) lines.push(`File: ${text(plan.file)}`, "");
+  lines.push(...(plan.steps || []).map((step, index) => `${index + 1}. ${text(step)}`));
+  if (plan.example) {
+    const code = text(plan.example.content), fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map(match => match[0].length + 1)));
+    lines.push("", fence + (plan.example.language || ""), code.trimEnd(), fence);
+  }
+  if (plan.references?.length) lines.push("", ...plan.references.map(source => `- Standards guidance: ${text(source.label)} — ${text(source.url)}`));
 }
 async function copyComplianceReport(button) {
   const context = complianceReportContext;
@@ -384,10 +372,10 @@ function openComplianceReport(repo, button) {
   const dialog = byId("compliance-dialog"), report = repo.compliance;
   complianceReturnTarget = button;
   complianceReportContext = {repo};
-  const rows = (report?.checks || []).map(check => `<tr><th scope="row">${escape(check.title)}${report?.tier ? `<div class="cell-note">${levelName(check)}</div>` : ""}<p>${escape(complianceRequirement(check, report))}</p></th><td data-label="Current status"><p>${escape(check.observed)}</p>${(check.notes || []).map(note => `<p class="cell-note">${escape(note)}</p>`).join("")}${check.confidence === "inferred" ? '<p class="cell-note">Evidence: inferred</p>' : ""}${check.remediation ? `<p class="compliance-remediation"><strong>${requirementLevel(check) === "recommended" ? "Optional improvement:" : "To resolve:"}</strong> ${escape(requirementLevel(check) === "recommended" ? check.remediation.replace(/^Optional improvement: /, "") : check.remediation)}</p>` : ""}${complianceFixInstructions(check)}${complianceEvidence(check)}</td><td data-label="Meets standard">${complianceBadge(check.status, true, requirementLevel(check))}</td></tr>`).join("");
-  dialog.innerHTML = `<div class="details-sheet compliance-sheet"><header class="details-sheet-heading"><div><h2 id="compliance-report-title">${escape(repo.display_name || repo.name)}</h2><p>Compliance report · ${escape(complianceProfile(report))}</p></div><button class="details-close" type="button" data-close-compliance aria-label="Close compliance report"><svg class="layout-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button></header>
-    <div class="details-sheet-body compliance-report-body" tabindex="0" aria-label="Scrollable compliance report"><section class="compliance-copy-fallback" data-copy-fallback hidden><label for="compliance-copy-text">Results and fixes (Markdown)</label><textarea id="compliance-copy-text" data-copy-text readonly tabindex="0" spellcheck="false"></textarea></section><div class="compliance-report-intro">${complianceBadge(complianceState(repo))}<p>Checks inspect CI configuration on the default branch, including disabled workflows. GitHub Actions run results are shown in Repositories. Azure execution and test-target coverage are not verified.</p></div>${report?.tier ? "<p class='cell-note'>Only required checks affect the verdict. Recommendations are optional improvements.</p>" : ""}${complianceProviders(report)}${report ? `<table class="compliance-report-table"><caption>${report.tier ? "Requirements and recommendations" : "Required standards and evidence"}${report.commit_sha ? ` · commit ${escape(report.commit_sha.slice(0,7))}` : ""}</caption><thead><tr><th scope="col">Requirement</th><th scope="col">Current status</th><th scope="col">Meets standard</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No compliance results in this snapshot. Run a collection with the updated collector to evaluate the requirements.</p>'}</div>
-    <footer class="details-sheet-footer compliance-footer">${link(repo.url,"View repository on GitHub")}<div class="compliance-footer-actions"><button type="button" data-copy-compliance title="Copy the results table and fixes for failed required checks as Markdown">Copy results &amp; fixes</button><button type="button" data-close-compliance>Close report</button></div><p class="compliance-copy-feedback" data-copy-feedback role="status" aria-live="polite"></p></footer></div>`;
+  const rows = (report?.checks || []).map(check => `<tr><th scope="row">${escape(check.title)}${check.standard ? ` <span class="compliance-standard" title="Team standard ${escape(check.standard)}">${escape(check.standard)}</span>` : ""}<p>${escape(complianceRequirement(check, report))}</p></th><td data-label="Current status"><p>${escape(check.observed)}</p>${(check.notes || []).map(note => `<p class="cell-note">${escape(note)}</p>`).join("")}${check.confidence === "inferred" ? '<p class="cell-note">Evidence: inferred</p>' : ""}${check.remediation ? `<p class="compliance-remediation"><strong>To resolve:</strong> ${escape(check.remediation)}</p>` : ""}${complianceFixInstructions(check)}${complianceEvidence(check)}</td><td data-label="Meets standard">${complianceBadge(check.status, true)}</td></tr>`).join("");
+  dialog.innerHTML = `<div class="details-sheet compliance-sheet"><header class="details-sheet-heading"><div><h2 id="compliance-report-title">${escape(repo.display_name || repo.name)}</h2><p>Compliance report${report ? ` · ${escape(complianceTierLabel(report))}` : ""}</p></div><button class="details-close" type="button" data-close-compliance aria-label="Close compliance report"><svg class="layout-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button></header>
+    <div class="details-sheet-body compliance-report-body" tabindex="0" aria-label="Scrollable compliance report"><section class="compliance-copy-fallback" data-copy-fallback hidden><label for="compliance-copy-text">Results and fixes (Markdown)</label><textarea id="compliance-copy-text" data-copy-text readonly tabindex="0" spellcheck="false"></textarea></section><div class="compliance-report-intro">${complianceBadge(complianceState(repo))}<p>Checks inspect CI configuration on the default branch, including disabled workflows. GitHub Actions run results are shown in Repositories. Azure execution and test-target coverage are not verified.</p></div>${complianceProviders(report)}${report ? `<table class="compliance-report-table"><caption>Required standards and evidence${report.commit_sha ? ` · commit ${escape(report.commit_sha.slice(0,7))}` : ""}</caption><thead><tr><th scope="col">Requirement</th><th scope="col">Current status</th><th scope="col">Meets standard</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No compliance results in this snapshot. Run a collection with the updated collector to evaluate the requirements.</p>'}</div>
+    <footer class="details-sheet-footer compliance-footer">${link(repo.url,"View repository on GitHub")}<div class="compliance-footer-actions"><button type="button" data-copy-compliance title="Copy the results table and fixes for failed and recommended checks as Markdown">Copy results &amp; fixes</button><button type="button" data-close-compliance>Close report</button></div><p class="compliance-copy-feedback" data-copy-feedback role="status" aria-live="polite"></p></footer></div>`;
   dialog.showModal();
   dialog.querySelector("[data-close-compliance]").focus();
 }
@@ -435,6 +423,7 @@ function render() {
   }
   for (const id of ["download-markdown", "download-csv"]) byId(id).disabled = !complianceRepositories(view.snapshot).length;
   byId("compliance-status-control").hidden = !isCompliance;
+  byId("tier-control").hidden = !isCompliance;
   byId("issue-list").hidden = !isIssues;
   byId("status-control").hidden = isIssues || isCompliance;
   byId("sort-control").hidden = isIssues;
@@ -443,7 +432,7 @@ function render() {
   byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "New issues" : "Repository overview";
   const minimumCore = view.snapshot?.repositories.find(repo => repo.compliance?.minimum_core_version)?.compliance.minimum_core_version || "2.16";
   byId("minimum-core-floor").textContent = minimumCore;
-  byId("view-description").textContent = isCompliance ? `Tier-specific CI requirements and declared Core support >= ${minimumCore}. Recommended improvements do not affect compliance.` : isIssues ? "Open issues created in the past seven days. Contributor filters apply to each issue’s collection." : "Ansible Core support and CI coverage reflect the current default branch.";
+  byId("view-description").textContent = isCompliance ? `Team standards S1–S4, checked in each CI provider, with declared Core support >= ${minimumCore}. S1 shared-workflow requirements depend on each repository's tier.` : isIssues ? "Open issues created in the past seven days. Contributor filters apply to each issue’s collection." : "Ansible Core support and CI coverage reflect the current default branch.";
   byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : "Health, compatibility, and new issues across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;
@@ -739,7 +728,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", event => {
   document.documentElement.dataset.theme = event.matches ? "dark" : "light";
   updateThemeButton();
 });
-for (const id of ["search", "domain", "contributor", "status", "sort", "triage", "issue-label", "compliance-status"]) byId(id).addEventListener(id === "search" ? "input" : "change", render);
+for (const id of ["search", "domain", "contributor", "status", "sort", "triage", "issue-label", "compliance-status", "tier"]) byId(id).addEventListener(id === "search" ? "input" : "change", render);
 byId("for-me").addEventListener("click", toggleForMe);
 byId("change-my-name").addEventListener("click", openNamePicker);
 byId("for-me-picker").addEventListener("submit", rememberMyName);

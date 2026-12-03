@@ -8,13 +8,22 @@ import yaml
 if __package__:
     from .compatibility import document
     from .core_support import DEFAULT_MINIMUM_CORE
-    from .tier_policy import repository_tier
+    from .tiers import TIER3_FLEXIBLE, repository_profile
 else:
     from compatibility import document
     from core_support import DEFAULT_MINIMUM_CORE
-    from tier_policy import repository_tier
+    from tiers import TIER3_FLEXIBLE, repository_profile
 
 STANDARDS_REPO = "eco-ansible-content/collections-standards"
+TIER3_OPTIONS = {
+    "certification": ("Tier 3 (owned by another team): any certification workflow satisfies this requirement. Options: the shared "
+                      "certification.yml caller below (easiest), or the partner certification checker reusable workflow "
+                      "ansible-collections/partner-certification-checker/.github/workflows/certification-reusable.yml. "
+                      "If the collection already runs one of these, keep it."),
+    "unit_tests": ("Tier 3 (owned by another team): unit tests may run in any recognized form. Options: the shared units.yml "
+                   "caller below (easiest), a make units target, an ansible-test units invocation, or a workflow whose filename "
+                   "or name contains unit/units. Keep the collection's existing unit-test job if it already does one of these."),
+}
 
 
 def reusable_workflow(data):
@@ -126,7 +135,7 @@ def azure_remediation(check, roots, commit):
 
 
 def build_remediation(repo, check, providers, policy, commit, standards_sha=None, workflow_status="reusable"):
-    if check["status"] not in {"fail", "unknown"} or check.get("level") in {"informational", "not_applicable"}:
+    if check["status"] not in {"fail", "unknown"}:
         return None
     slug, branch = repo["full_name"], repo.get("default_branch") or "main"
     kind = check["id"]
@@ -140,29 +149,6 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         f"Open a pull request in {slug} and confirm the affected workflow runs on the intended runner and test targets.",
         f"After merging into {branch}, check this requirement again when the dashboard shows a snapshot collected after the merge.",
     ]}
-    tier = repository_tier(slug, policy)
-    if tier == 3 and kind in {"certification", "unit_tests"} and check.get("evaluation_provider") != "mixed":
-        azure = check.get("evaluation_provider") == "azure_pipelines"
-        pattern = r"certificat" if kind == "certification" else r"unit|ansible-test|ci"
-        location = ", ".join(roots) if azure and roots else next((path for path in paths if re.search(pattern, path, re.I)),
-                    "azure-pipelines.yml or its existing test template" if azure else f".github/workflows/{'certification' if kind == 'certification' else 'units'}.yml")
-        plan["file"] = location
-        if check["status"] == "unknown":
-            plan["summary"] = f"Verify {slug}'s existing {check['title'].lower()} before changing CI."
-            plan["steps"] = [f"Inspect the reported evidence gap: {check['observed']}",
-                             f"Follow the source workflows/templates/scripts from {location} and resolve inaccessible or dynamic configuration.",
-                             "Tier 3 accepts the collection's own certification and unit-test implementations. A missing central caller does not establish a failure; do not replace working CI merely to adopt it."]
-        else:
-            plan["summary"] = f"Configure {'certification' if kind == 'certification' else 'unit testing'} in {slug}'s existing CI; central workflow adoption is optional for Tier 3."
-            plan["steps"] = [f"Review {location}; preserve existing triggers, runner labels, dependency installation, credentials, and collection-specific jobs."]
-            if kind == "certification":
-                plan["steps"].append("Restore or add an actual collection certification/import-validation job using the collection's established checker. A recognized certification workflow, including the partner certification checker, is accepted; the collections-standards certification caller is optional.")
-            else:
-                plan["steps"].append("Wire the existing make units target or ansible-test units invocation into the appropriate test job after inspecting its dependencies. A GitHub workflow named unit/units is also accepted as configuration evidence; verify it actually executes the intended unit tests.")
-                plan["steps"].append("Preserve the collection's supported Core/Python coverage. Tier 3 does not require adoption of the shared units workflow or its exact version matrix.")
-            plan["steps"].append("Confirm the intended checks execute successfully; workflow names and static configuration do not establish successful execution or test coverage.")
-        plan["references"] = [guide]
-        return plan
     if check.get("evaluation_provider") == "azure_pipelines":
         return azure_remediation(check, roots, commit)
     if check.get("evaluation_provider") == "mixed":
@@ -185,10 +171,11 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         return plan
     workflow = {"certification": "certification", "unit_tests": "units", "unit_core_versions": "units", "changelog": "changelog",
                 "docs_lint": "docs-lint", "sonarcloud": "sonarcloud"}.get(kind)
-    if workflow and workflow_status == "not_reusable":
+    flexible = kind in TIER3_FLEXIBLE and repository_profile(slug, policy)["tier"] == 3
+    if workflow and workflow_status == "not_reusable" and not flexible:
         plan["summary"] = f"Make central {workflow}.yml reusable before adding collection callers."
         plan["steps"] = [
-            f"The selected central .github/workflows/{workflow}.yml file does not declare workflow_call with an enabled job at the latest inspected commit. GitHub cannot execute it as a reusable workflow.",
+            f"The required central .github/workflows/{workflow}.yml file does not declare workflow_call with an enabled job at the latest inspected commit. GitHub cannot execute it as a reusable workflow.",
             "Request a change in collections-standards to expose this check through a reusable workflow while preserving its existing CI behavior. Do not add a caller that GitHub will reject.",
             f"After that central change is merged, refresh this dashboard snapshot and use the resulting full-SHA caller for {slug}.",
         ]
@@ -223,11 +210,15 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
                    "docs-lint": r"doc.*lint|extra-doc|docsite", "sonarcloud": r"sonar"}[workflow]
         filename = next((path for path in paths if re.search(pattern, path, re.I)), f".github/workflows/{workflow}.yml")
         plan["file"] = filename
-        plan["summary"] = f"{'Optional improvement: in' if check.get('level') == 'recommended' else 'In'} {slug}, configure {filename} to call the shared {workflow}.yml workflow."
+        plan["summary"] = f"In {slug}, configure {filename} to call the shared {workflow}.yml workflow."
         plan["steps"] = [
             f"Review {filename} and preserve collection-specific jobs and triggers. Add or migrate the matching job to the shared caller below; do not paste the example over unrelated jobs.",
             "Put uses directly under the job, without runs-on or steps on that reusable-workflow job.",
         ]
+        if flexible:
+            plan["summary"] = (f"In {slug}, add a certification workflow; the shared certification.yml caller is the easiest option." if kind == "certification" else
+                               f"In {slug}, run unit tests in CI; the shared units.yml caller is the easiest option.")
+            plan["steps"].insert(0, TIER3_OPTIONS[kind])
         if not ref or workflow_status != "reusable":
             plan["steps"].append("The latest collections-standards commit SHA or reusable target could not be resolved when this snapshot was collected. Refresh the collection after GitHub access is restored, or verify the target at the latest main commit's full 40-character SHA before creating the caller. No unverified pin or branch fallback is supplied.")
             plan["references"] = [guide]
@@ -240,9 +231,7 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         if workflow == "changelog":
             plan["steps"].append("Ensure changelogs/config.yaml exists and the skip-changelog label is available. Keep labeled/unlabeled pull-request events so label changes re-evaluate the check.")
         if workflow == "sonarcloud":
-            plan["steps"].append('Keep the unit workflow named "Units" and trigger SonarCloud on workflow_run completion of Units. Add sonar-project.properties on the default branch and forward SONAR_TOKEN from the repository or organization secret. Secret existence and SonarCloud execution cannot be verified by this public configuration check.')
-            if tier == 3:
-                plan["steps"].append("If adopting this optional scanner, verify the existing unit workflow publishes the coverage artifacts expected by central SonarCloud. Adapt that artifact contract or optionally adopt shared units; Tier 3 compliance itself does not require either migration.")
+            plan["steps"].append('Keep the units caller named "Units" and trigger SonarCloud on workflow_run completion of Units. Add sonar-project.properties on the default branch and forward SONAR_TOKEN from the repository or organization secret. Secret existence and SonarCloud execution cannot be verified by this public configuration check.')
         plan["steps"].append("Keep a github-actions Dependabot entry for shared-workflow and action updates. After migration, review branch protection for the new check names.")
         trigger = (f"on:\n  pull_request:\n    types: [opened, reopened, labeled, unlabeled, synchronize]\n    branches: [{json.dumps(branch)}, 'stable-*']\n" if workflow == "changelog" else
                    f"on:\n  push:\n    branches: [{json.dumps(branch)}, 'stable-*']\n  pull_request:\n" if workflow == "units" else
@@ -277,7 +266,7 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         plan["steps"] = [
             f"Verify the collection's actual lowest supported stable Ansible Core release and choose a minimum at or above {minimum}.",
             "Open meta/runtime.yml and preserve its other settings. Add or update requires_ansible to the accurately supported range; keep any applicable upper bounds and exclusions.",
-            "Align the declared support range with the collection documentation and compatibility testing. This requirement describes supported Core versions separately from the CI test matrix.",
+            "Align the declared support range with the collection documentation and compatibility testing. This requirement describes supported Core versions; the shared units workflow separately owns the test matrix.",
         ]
         plan["example"] = {"language": "yaml", "content": f'requires_ansible: ">={version}"\n'}
         plan["references"] = [guide]

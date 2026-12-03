@@ -31,7 +31,7 @@ def matrix_job(versions, command="ansible-test units", name="tests"):
 
 class ProviderPolicyTests(unittest.TestCase):
     def test_validated_tier_exempts_units_and_sonar_in_azure_without_changing_other_checks(self):
-        checks, report, _ = azure_evaluate('steps: [{bash: ansible-test integration}]', policy={**POLICY, 'repository_tiers': {SLUG: 2}})
+        checks, report, _ = azure_evaluate('steps: [{bash: ansible-test integration}]', policy={**POLICY, 'validated_content_repositories': [SLUG]})
         self.assertEqual(report['tier'], 2)
         for key in ('unit_tests', 'unit_core_versions', 'sonarcloud'):
             self.assertEqual(checks[key]['status'], 'not_applicable')
@@ -40,18 +40,18 @@ class ProviderPolicyTests(unittest.TestCase):
         self.assertEqual(checks['certification']['status'], 'fail')
 
     def test_external_azure_units_do_not_require_central_matrix_or_github_callers(self):
-        checks, _, _ = azure_evaluate(matrix_job(['2.18']), policy={**POLICY, 'repository_tiers': {SLUG: 3}})
+        checks, _, _ = azure_evaluate(matrix_job(['2.18']), policy={**POLICY, 'other_team_repositories': [SLUG]})
         self.assertEqual(checks['unit_tests']['status'], 'pass')
         self.assertEqual(checks['unit_core_versions']['status'], 'not_applicable')
         self.assertEqual(checks['unit_core_versions']['missing_versions'], [])
 
     def test_external_azure_certification_accepts_import_validation_without_shared_matrix(self):
-        checks, _, _ = azure_evaluate('steps: [{bash: python -m galaxy_importer collection.tar.gz}]', policy={**POLICY, 'repository_tiers': {SLUG: 3}})
+        checks, _, _ = azure_evaluate('steps: [{bash: python -m galaxy_importer collection.tar.gz}]', policy={**POLICY, 'other_team_repositories': [SLUG]})
         self.assertEqual(checks['certification']['status'], 'pass')
         self.assertEqual(checks['certification']['required_versions'], [])
 
     def test_external_mixed_ci_uses_local_github_evidence_unless_explicitly_overridden(self):
-        policy = {**POLICY, 'repository_tiers': {SLUG: 3}}
+        policy = {**POLICY, 'other_team_repositories': [SLUG]}
         checks, _, _ = azure_evaluate('steps: [{bash: ansible-test integration}]', root=unit_workflow(), github=True, policy=policy)
         self.assertEqual(checks['unit_tests']['status'], 'pass')
         self.assertEqual(checks['unit_tests']['evaluation_provider'], 'github_actions')
