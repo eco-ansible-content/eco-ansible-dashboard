@@ -3,3 +3,7 @@ __pycache__/
 .DS_Store
 site/data/status.json
 .venv/
+node_modules/
+dist/
+playwright-report/
+test-results/

@@ -1,0 +1,116 @@
+{
+  "guide_url": "https://github.com/eco-ansible-content/collections-standards/blob/main/ci-standards-collection-developer.md",
+  "reviewed_guide_commit": "2e0a0b6a1d31797c3acc1aa3f2306ffe802dbb4d",
+  "minimum_core_version": "2.16",
+  "azure_pipelines": {
+    "policy_source": "https://github.com/eco-ansible-content/collections-standards/blob/49c5370064753b62b01792f25473cf58b05b5d47/ci-standards-collection-developer.md",
+    "certification_core_versions": [
+      "2.16",
+      "2.18",
+      "2.20"
+    ],
+    "sanity_core_versions": [
+      "2.19",
+      "2.21",
+      "2.22",
+      "devel"
+    ],
+    "unit_core_versions": [
+      "2.16",
+      "2.18",
+      "2.19",
+      "2.20",
+      "2.21",
+      "2.22",
+      "devel"
+    ]
+  },
+  "checks": {
+    "certification": {
+      "title": "Collection certification",
+      "tiers": {
+        "1": "required",
+        "2": "required",
+        "3": "required"
+      },
+      "shared_workflow": "certification.yml"
+    },
+    "unit_tests": {
+      "title": "Unit tests",
+      "tiers": {
+        "1": "required",
+        "2": "not_applicable",
+        "3": "required"
+      },
+      "shared_workflow": "units.yml"
+    },
+    "integration_tests": {
+      "title": "Integration tests",
+      "tiers": {
+        "1": "required",
+        "2": "required",
+        "3": "required"
+      }
+    },
+    "unit_core_versions": {
+      "title": "Unit-test Ansible Core versions",
+      "tiers": {
+        "1": "required",
+        "2": "not_applicable",
+        "3": "informational"
+      },
+      "shared_workflow": "units.yml"
+    },
+    "changelog": {
+      "title": "Changelog fragment check",
+      "tiers": {
+        "1": "required",
+        "2": "required",
+        "3": "recommended"
+      },
+      "shared_workflow": "changelog.yml"
+    },
+    "docs_lint": {
+      "title": "Documentation lint",
+      "tiers": {
+        "1": "required",
+        "2": "required",
+        "3": "recommended"
+      },
+      "shared_workflow": "docs-lint.yml"
+    },
+    "sonarcloud": {
+      "title": "SonarCloud workflow",
+      "tiers": {
+        "1": "required",
+        "2": "not_applicable",
+        "3": "recommended"
+      },
+      "shared_workflow": "sonarcloud.yml"
+    },
+    "dependabot": {
+      "title": "Dependabot for GitHub Actions",
+      "tiers": {
+        "1": "required",
+        "2": "required",
+        "3": "recommended"
+      }
+    },
+    "minimum_core_version": {
+      "title": "Minimum supported Ansible Core",
+      "tiers": {
+        "1": "required",
+        "2": "required",
+        "3": "required"
+      }
+    },
+    "workflow_pins": {
+      "title": "Shared workflow commit pins",
+      "tiers": {
+        "1": "required",
+        "2": "required",
+        "3": "required"
+      }
+    }
+  }
+}

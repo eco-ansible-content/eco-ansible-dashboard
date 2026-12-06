@@ -9,10 +9,12 @@ if __package__:
     from .compatibility import document
     from .core_support import DEFAULT_MINIMUM_CORE
     from .tier_policy import repository_tier
+    from .standard_definitions import CENTRAL_REQUIRED
 else:
     from compatibility import document
     from core_support import DEFAULT_MINIMUM_CORE
     from tier_policy import repository_tier
+    from standard_definitions import CENTRAL_REQUIRED
 
 STANDARDS_REPO = "eco-ansible-content/collections-standards"
 
@@ -183,16 +185,18 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         if github.get("example"):
             plan["example"] = {**github["example"], "content": "# GitHub Actions option only; do not paste into Azure YAML.\n" + github["example"]["content"]}
         return plan
+    target_filename = CENTRAL_REQUIRED.get(kind)
+    # Caller triggers, secrets and job IDs follow the check; the target follows the catalog.
     workflow = {"certification": "certification", "unit_tests": "units", "unit_core_versions": "units", "changelog": "changelog",
                 "docs_lint": "docs-lint", "sonarcloud": "sonarcloud"}.get(kind)
     if workflow and workflow_status == "not_reusable":
-        plan["summary"] = f"Make central {workflow}.yml reusable before adding collection callers."
+        plan["summary"] = f"Make central {target_filename} reusable before adding collection callers."
         plan["steps"] = [
-            f"The selected central .github/workflows/{workflow}.yml file does not declare workflow_call with an enabled job at the latest inspected commit. GitHub cannot execute it as a reusable workflow.",
+            f"The selected central .github/workflows/{target_filename} file does not declare workflow_call with an enabled job at the latest inspected commit. GitHub cannot execute it as a reusable workflow.",
             "Request a change in collections-standards to expose this check through a reusable workflow while preserving its existing CI behavior. Do not add a caller that GitHub will reject.",
             f"After that central change is merged, refresh this dashboard snapshot and use the resulting full-SHA caller for {slug}.",
         ]
-        plan["references"] = [{"label": "Central workflow requiring workflow_call", "url": f"{standards_url}/.github/workflows/{workflow}.yml" if ref else standards_url}]
+        plan["references"] = [{"label": "Central workflow requiring workflow_call", "url": f"{standards_url}/.github/workflows/{target_filename}" if ref else standards_url}]
         return plan
     if check["status"] == "unknown":
         plan["summary"] = f"Verify the existing {check['title'].lower()} evidence in {slug} before adding or replacing CI."
@@ -223,7 +227,7 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
                    "docs-lint": r"doc.*lint|extra-doc|docsite", "sonarcloud": r"sonar"}[workflow]
         filename = next((path for path in paths if re.search(pattern, path, re.I)), f".github/workflows/{workflow}.yml")
         plan["file"] = filename
-        plan["summary"] = f"{'Optional improvement: in' if check.get('level') == 'recommended' else 'In'} {slug}, configure {filename} to call the shared {workflow}.yml workflow."
+        plan["summary"] = f"{'Optional improvement: in' if check.get('level') == 'recommended' else 'In'} {slug}, configure {filename} to call the shared {target_filename} workflow."
         plan["steps"] = [
             f"Review {filename} and preserve collection-specific jobs and triggers. Add or migrate the matching job to the shared caller below; do not paste the example over unrelated jobs.",
             "Put uses directly under the job, without runs-on or steps on that reusable-workflow job.",
@@ -253,7 +257,7 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
             trigger = 'on:\n  workflow_run:\n    workflows: [Units]\n    types: [completed]\n'
         title = {"units": "Units", "sonarcloud": "SonarCloud", "docs-lint": "Docs lint"}.get(workflow, workflow.title())
         permissions = "  contents: read\n" + ("  actions: read\n  pull-requests: read\n" if workflow == "sonarcloud" else "")
-        content = f"name: {title}\n\n{trigger}\npermissions:\n{permissions}\njobs:\n  {workflow}:\n    uses: {STANDARDS_REPO}/.github/workflows/{workflow}.yml@{ref}\n"
+        content = f"name: {title}\n\n{trigger}\npermissions:\n{permissions}\njobs:\n  {workflow}:\n    uses: {STANDARDS_REPO}/.github/workflows/{target_filename}@{ref}\n"
         if workflow == "sonarcloud":
             content += "    secrets:\n      SONAR_TOKEN: ${{ secrets.ANSIBLE_COLLECTIONS_ORG_SONAR_TOKEN_CICD_BOT }}\n"
         plan["example"] = {"language": "yaml", "content": content}

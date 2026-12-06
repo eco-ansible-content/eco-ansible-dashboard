@@ -7,7 +7,9 @@ from scripts.compliance import validate_policy
 from tests.test_compliance import CENTRAL_SHA, ROOT, SLUG, central_caller, evaluate, unit_workflow
 
 
-POLICY = json.loads((Path(__file__).parents[1] / "config/repos.json").read_text())["compliance"]
+from scripts.collect_status import load_config
+
+POLICY = load_config(Path(__file__).parents[1] / "config/repos.json")["compliance"]
 
 
 def azure_files(pipeline, extra=None, github=False):

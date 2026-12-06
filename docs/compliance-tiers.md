@@ -1,6 +1,6 @@
 # Confirmed collection compliance tiers
 
-Ownership and tier assignments confirmed by the team on 2026-12-03, against the [collection developer guide](https://github.com/eco-ansible-content/collections-standards/blob/2e0a0b6a1d31797c3acc1aa3f2306ffe802dbb4d/ci-standards-collection-developer.md#compliance-tiers). The configuration source is `compliance.repository_tiers` and `compliance.excluded_repositories` in [config/repos.json](../config/repos.json). Leader/backup responsibilities remain a separate assignment.
+Ownership and tier assignments confirmed by the team on 2026-12-03, against the [collection developer guide](https://github.com/eco-ansible-content/collections-standards/blob/2e0a0b6a1d31797c3acc1aa3f2306ffe802dbb4d/ci-standards-collection-developer.md#compliance-tiers). The configuration source is the per-collection `tier` and per-collection `compliance_exclusion` in [config/collections.json](../config/collections.json). Leader/backup responsibilities remain a separate assignment.
 
 - Tier 1: team-owned Python collection.
 - Tier 2: team-owned PowerShell collection or validated content.

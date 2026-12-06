@@ -2,7 +2,12 @@
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-DEFAULT_MINIMUM_CORE = "2.16"
+if __package__:
+    from .standard_definitions import DEFINITIONS
+else:
+    from standard_definitions import DEFINITIONS
+
+DEFAULT_MINIMUM_CORE = DEFINITIONS['minimum_core_version']
 
 
 def core_support_result(requirement, minimum=DEFAULT_MINIMUM_CORE):

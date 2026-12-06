@@ -1,66 +1,11 @@
 {
   "title": "ECO Ansible",
-  "contributors_file": "contributors.json",
   "organizations": [],
-  "repositories": [],
-  "groups": {
-    "VMware": [
-      "ansible-collections/vmware.vmware",
-      "ansible-collections/vmware.vmware_rest"
-    ],
-    "Proxmox": [
-      "ansible-collections/ansible.proxmox"
-    ],
-    "Cisco": [
-      "CiscoDevNet/intersight-ansible"
-    ],
-    "Microsoft / Windows": [
-      "ansible-collections/ansible.windows",
-      "ansible-collections/microsoft.ad",
-      "ansible-collections/microsoft.iis",
-      "ansible-collections/microsoft.mecm",
-      "ansible-collections/microsoft.scom",
-      "ansible-collections/microsoft.scvmm",
-      "ansible-collections/microsoft.hyperv",
-      "ansible-collections/microsoft.wsl"
-    ],
-    "Splunk": [
-      "ansible-collections/splunk.es",
-      "ansible-collections/splunk.enterprise",
-      "ansible-collections/splunk.itsi",
-      "ansible/splunk-eda-ta"
-    ],
-    "ServiceNow": [
-      "ansible-collections/servicenow.itsm"
-    ],
-    "Cloud": [
-      "ansible-collections/azure",
-      "ansible-collections/google.cloud",
-      "ansible-collections/ansible.oci"
-    ],
-    "Database": [
-      "ansible-collections/ansible.mysql",
-      "ansible-collections/ansible.mariadb"
-    ],
-    "Validated Content": [
-      "redhat-cop/infra.windows_ops",
-      "redhat-cop/infra.mecm_ops",
-      "redhat-cop/cloud.vmware_ops",
-      "redhat-cop/cloud.azure_ops",
-      "redhat-cop/cloud.gcp_ops"
-    ]
-  },
   "exclude": [
     "eco-ansible-content/eco-ansible-dashboard"
   ],
   "include_archived": false,
   "include_forks": true,
-  "display_names": {
-    "ansible-collections/azure": "azure.azcollection",
-    "CiscoDevNet/intersight-ansible": "cisco.intersight",
-    "ansible/splunk-eda-ta": "splunk-eda-ta (EDA Technology Add-on)"
-  },
-  "workflows": {},
   "triage": {
     "needs_triage_labels": [
       "needs_triage",
@@ -77,56 +22,7 @@
     "include_no_activity": true
   },
   "refresh_minutes": 30,
-  "compliance": {
-    "repository_tiers": {
-      "ansible-collections/vmware.vmware": 1,
-      "ansible-collections/vmware.vmware_rest": 1,
-      "ansible-collections/ansible.proxmox": 1,
-      "CiscoDevNet/intersight-ansible": 1,
-      "ansible-collections/ansible.windows": 2,
-      "ansible-collections/microsoft.ad": 2,
-      "ansible-collections/microsoft.iis": 2,
-      "ansible-collections/microsoft.mecm": 2,
-      "ansible-collections/microsoft.scom": 2,
-      "ansible-collections/microsoft.scvmm": 2,
-      "ansible-collections/microsoft.hyperv": 2,
-      "ansible-collections/microsoft.wsl": 2,
-      "ansible-collections/splunk.es": 1,
-      "ansible-collections/splunk.enterprise": 1,
-      "ansible-collections/splunk.itsi": 1,
-      "ansible-collections/servicenow.itsm": 1,
-      "ansible-collections/azure": 3,
-      "ansible-collections/google.cloud": 3,
-      "ansible-collections/ansible.oci": 1,
-      "ansible-collections/ansible.mysql": 1,
-      "ansible-collections/ansible.mariadb": 1,
-      "redhat-cop/infra.windows_ops": 2,
-      "redhat-cop/infra.mecm_ops": 2,
-      "redhat-cop/cloud.vmware_ops": 2,
-      "redhat-cop/cloud.azure_ops": 2,
-      "redhat-cop/cloud.gcp_ops": 2
-    },
-    "excluded_repositories": {
-      "ansible/splunk-eda-ta": "EDA Technology Add-on; not an Ansible collection."
-    },
-    "minimum_core_version": "2.16",
-    "azure_pipelines": {
-      "policy_source": "https://github.com/eco-ansible-content/collections-standards/blob/49c5370064753b62b01792f25473cf58b05b5d47/ci-standards-collection-developer.md",
-      "certification_core_versions": ["2.16", "2.18", "2.20"],
-      "sanity_core_versions": ["2.19", "2.21", "2.22", "devel"],
-      "unit_core_versions": ["2.16", "2.18", "2.19", "2.20", "2.21", "2.22", "devel"]
-    },
-    "azure_pipeline_paths": {},
-    "check_providers": {},
-    "powershell_repositories": [
-      "ansible-collections/ansible.windows",
-      "ansible-collections/microsoft.ad",
-      "ansible-collections/microsoft.iis",
-      "ansible-collections/microsoft.mecm",
-      "ansible-collections/microsoft.scom",
-      "ansible-collections/microsoft.scvmm",
-      "ansible-collections/microsoft.hyperv",
-      "ansible-collections/microsoft.wsl"
-    ]
-  }
+  "collections_file": "collections.json",
+  "people_file": "people.json",
+  "standards_file": "standards.json"
 }
