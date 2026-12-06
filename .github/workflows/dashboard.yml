@@ -19,7 +19,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,10 +29,26 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements.txt
           .venv/bin/python -m unittest discover -s tests -v
-      - name: Check browser JavaScript
-        run: node --check site/app.js
-      - name: Test snapshot reload feedback
-        run: node --test tests/*.test.js
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: .venv/bin/python scripts/validate_config.py
+      - run: npm run typecheck
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run schema && git diff --exit-code -- schemas/snapshot.schema.json
+      - run: npm run validate:snapshot
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results
+          path: test-results/
+          retention-days: 7
 
   build:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -47,16 +63,23 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
       - name: Collect public repository status
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements.txt
-          .venv/bin/python scripts/collect_status.py
+          .venv/bin/python scripts/collect_status.py --output dist/data/status.json
+      - run: npm run validate:snapshot -- dist/data/status.json
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: site
+          path: dist
 
   deploy:
     needs: build

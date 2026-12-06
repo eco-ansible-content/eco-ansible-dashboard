@@ -112,6 +112,11 @@ def repository_group(config, slug):
 
 def load_config(path):
     config = json.loads(Path(path).read_text())
+    if __package__:
+        from .configuration import normalize_config
+    else:
+        from configuration import normalize_config
+    config = normalize_config(path, config)
     if not isinstance(config, dict):
         raise ValueError("Configuration must be a JSON object")
     for field in ("organizations", "repositories", "exclude"):

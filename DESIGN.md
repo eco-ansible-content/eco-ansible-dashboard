@@ -131,7 +131,7 @@ components:
 
 A precise, approachable team workspace grounded in the user-selected Red Hat design language. The black masthead, neutral content surfaces, Red Hat typefaces, red selected-view accent, and blue interactions give dense repository information a consistent visual hierarchy.
 
-This is a local implementation in native HTML, CSS, and JavaScript, rather than an installation of the RHDS component runtime. The shipped stylesheet is the authority for implementation details; official RHDS references explain the selected language. Light and dark themes use the same structure and adapt their neutral, interaction, and status colors.
+This is a local implementation in React and TypeScript with shared PatternFly-based controls, rather than an installation of the RHDS component runtime. The shipped stylesheet is the authority for implementation details; official RHDS references explain the selected language. Light and dark themes use the same structure and adapt their neutral, interaction, and status colors.
 
 **Key Characteristics:**
 
@@ -140,7 +140,7 @@ This is a local implementation in native HTML, CSS, and JavaScript, rather than 
 - Red selected-view underline, blue interactions, and explicit icon-and-label statuses.
 - Flat, square information panels with subtly rounded action controls.
 
-The direction is established by [PRODUCT.md](PRODUCT.md) and the user's pinned [Red Hat design system](https://ux.redhat.com/). This record describes the completed build in [site/styles.css](site/styles.css), [site/index.html](site/index.html), and [site/app.js](site/app.js); the dashboard composition remains in [.impeccable/dashboard-brief.md](.impeccable/dashboard-brief.md).
+The direction is established by [PRODUCT.md](PRODUCT.md) and the user's pinned [Red Hat design system](https://ux.redhat.com/). This record describes the completed build in [frontend/src/styles/dashboard.css](frontend/src/styles/dashboard.css), [frontend/index.html](frontend/index.html), and [frontend/src/app/App.tsx](frontend/src/app/App.tsx); the dashboard composition remains in [.impeccable/dashboard-brief.md](.impeccable/dashboard-brief.md).
 
 ## Colors
 
@@ -177,7 +177,7 @@ The palette uses neutral surfaces, a concentrated red selection cue, blue intera
 
 Prominent headings, the brand, overview metrics, and detail titles use Red Hat Display. Body copy, controls, repository links, metadata, and domain headings use Red Hat Text. This pairing follows the [RHDS font-family guidance](https://ux.redhat.com/foundations/typography/font-family/); the local hierarchy is recorded above without claiming every heading matches an RHDS runtime default.
 
-The six unmodified WOFF2 files cover regular, medium, and bold weights in both families. They are self-hosted with `font-display: swap`; [site/fonts/README.md](site/fonts/README.md) records the upstream commit, and `site/fonts/OFL.txt` plus `site/fonts/LICENSE` retain the included SIL Open Font License and notices.
+The six unmodified WOFF2 files cover regular, medium, and bold weights in both families. They are self-hosted with `font-display: swap`; [frontend/public/fonts/README.md](frontend/public/fonts/README.md) records the upstream commit, and `frontend/public/fonts/OFL.txt` plus `frontend/public/fonts/LICENSE` retain the included SIL Open Font License and notices.
 
 - **Headline:** medium Display for the page title; the mobile role applies at the small breakpoint.
 - **Brand:** regular Display for “Red Hat” above bold Display for the dashboard name, separated from the hat by a white vertical rule; both lines reduce to (18px) on small screens.
@@ -208,7 +208,7 @@ Action buttons and issue-label controls use the subtly softened default radius. 
 
 ### Masthead logo
 
-Match the supplied Red Hat design-system lockup: official fedora, white vertical divider, then “Red Hat” on the first line and the bold dashboard name on the second. The image occupies (64px) square on desktop and (40px) square below the small breakpoint, with clear space from the two-line title. Keep its original aspect ratio and colors in both themes; the masthead remains dark. The header wraps its actions when needed on narrow screens. The accessible home link includes Red Hat and ECO Ansible. Asset source and trademark attribution are in `site/assets/README.md`.
+Match the supplied Red Hat design-system lockup: official fedora, white vertical divider, then “Red Hat” on the first line and the bold dashboard name on the second. The image occupies (64px) square on desktop and (40px) square below the small breakpoint, with clear space from the two-line title. Keep its original aspect ratio and colors in both themes; the masthead remains dark. The header wraps its actions when needed on narrow screens. The accessible home link includes Red Hat and ECO Ansible. Asset source and trademark attribution are in `frontend/public/assets/README.md`.
 
 ### Buttons
 

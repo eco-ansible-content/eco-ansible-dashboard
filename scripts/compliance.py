@@ -22,23 +22,13 @@ else:
     from provider_policy import AZURE_KINDS, VERSION_KEYS, azure_result, select_provider
     from tier_policy import repository_tier, requirement_level, compliance_state
 
-STANDARD_TITLES = {
-    "certification": "Collection certification", "unit_tests": "Unit tests", "integration_tests": "Integration tests",
-    "unit_core_versions": "Unit-test Ansible Core versions", "changelog": "Changelog fragment check",
-    "docs_lint": "Documentation lint", "sonarcloud": "SonarCloud workflow",
-    "dependabot": "Dependabot for GitHub Actions",
-    "minimum_core_version": "Minimum supported Ansible Core",
-    "workflow_pins": "Shared workflow commit pins",
-}
+if __package__:
+    from .standard_definitions import STANDARD_TITLES, CENTRAL_WORKFLOWS, CENTRAL_REQUIRED
+else:
+    from standard_definitions import STANDARD_TITLES, CENTRAL_WORKFLOWS, CENTRAL_REQUIRED
+
 EXPRESSION = re.compile(r"\$\{\{\s*(matrix|inputs)\.([\w.-]+)\s*\}\}")
 STANDARDS_REPOSITORY = "eco-ansible-content/collections-standards"
-# These are accepted entry points, not a blanket approval of any file in the
-# central repository. Each counterpart grants only its corresponding requirement.
-CENTRAL_WORKFLOWS = {
-    "certification.yml": ("certification",), "units.yml": ("unit_tests", "unit_core_versions"), "changelog.yml": ("changelog",),
-    "docs-lint.yml": ("docs_lint",), "sonarcloud.yml": ("sonarcloud",),
-}
-CENTRAL_REQUIRED = {standard: filename for filename, standards in CENTRAL_WORKFLOWS.items() for standard in standards}
 POWERSHELL_EXEMPT = {"unit_tests", "unit_core_versions", "sonarcloud"}
 
 

@@ -1,0 +1,29 @@
+{
+  "source": "Team leader/backup mapping supplied on 2026-12-01. MariaDB uses the MySQL assignment as confirmed by the user. Validated content follows its matching domains. WSL is led by Mike Morency with no backup, and IIS is led by Hen Yaish with no backup, as confirmed by the user on 2026-12-02. Identities verified from linked public collection commits.",
+  "people": {
+    "mikemorency": {
+      "name": "Mike Morency",
+      "evidence_url": "https://github.com/ansible-collections/vmware.vmware/commit/8d3c9605ea2b2c072a783c88af25aadcf7451d7a"
+    },
+    "p3ck": {
+      "name": "Bill Peck",
+      "evidence_url": "https://github.com/ansible-collections/azure/commit/2bd7de11020f564f53322ff5f7f76faa2d2492f1"
+    },
+    "thekad": {
+      "name": "Jorge Gallegos",
+      "evidence_url": "https://github.com/ansible-collections/google.cloud/commit/e3437043e0872dbfb9ac83d7169b933ebe049dd1"
+    },
+    "Yaish25491": {
+      "name": "Hen Yaish",
+      "evidence_url": "https://github.com/ansible-collections/microsoft.ad/commit/20eac2fdb2f50f8b0d35ab030d6f1db6f3ff93ad"
+    },
+    "shahargolshani": {
+      "name": "Shahar Golshani",
+      "evidence_url": "https://github.com/ansible-collections/microsoft.mecm/commit/1f239613befb396001a0a468bbbd5d0537cb3ba6"
+    },
+    "ronger4": {
+      "name": "Ron Gershburg",
+      "evidence_url": "https://github.com/ansible-collections/ansible.mysql/commit/3cacb2e5ed0fd2fd2b811b85b0252e52b00c9f5c"
+    }
+  }
+}

@@ -1,7 +1,11 @@
 """Confirmed ownership tiers, separate from the CI provider used by each check."""
 
-TIER_TWO_EXEMPT = {"unit_tests", "unit_core_versions", "sonarcloud"}
-TIER_THREE_RECOMMENDED = {"changelog", "docs_lint", "sonarcloud", "dependabot"}
+if __package__:
+    from .standard_definitions import CHECKS
+else:
+    from standard_definitions import CHECKS
+
+TIER_TWO_EXEMPT = {key for key, check in CHECKS.items() if check['tiers']['2'] == 'not_applicable'}
 
 
 def repository_tier(slug, policy):
@@ -10,14 +14,9 @@ def repository_tier(slug, policy):
 
 
 def requirement_level(standard, tier, powershell=False):
-    if (tier == 2 or tier is None and powershell) and standard in TIER_TWO_EXEMPT:
-        return "not_applicable"
-    if tier == 3:
-        if standard == "unit_core_versions":
-            return "informational"
-        if standard in TIER_THREE_RECOMMENDED:
-            return "recommended"
-    return "required"
+    if tier is None:
+        return "not_applicable" if powershell and standard in TIER_TWO_EXEMPT else "required"
+    return CHECKS[standard]['tiers'][str(tier)]
 
 
 def compliance_state(checks):

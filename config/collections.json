@@ -1,0 +1,234 @@
+{
+  "domains": [
+    "VMware",
+    "Proxmox",
+    "Cisco",
+    "Microsoft / Windows",
+    "Splunk",
+    "ServiceNow",
+    "Cloud",
+    "Database",
+    "Validated Content"
+  ],
+  "collections": [
+    {
+      "repository": "ansible-collections/vmware.vmware",
+      "domain": "VMware",
+      "kind": "python",
+      "leader": "mikemorency",
+      "backup": "p3ck",
+      "tier": 1
+    },
+    {
+      "repository": "ansible-collections/vmware.vmware_rest",
+      "domain": "VMware",
+      "kind": "python",
+      "leader": "mikemorency",
+      "backup": "p3ck",
+      "tier": 1
+    },
+    {
+      "repository": "ansible-collections/ansible.proxmox",
+      "domain": "Proxmox",
+      "kind": "python",
+      "leader": "shahargolshani",
+      "backup": "Yaish25491",
+      "tier": 1
+    },
+    {
+      "repository": "CiscoDevNet/intersight-ansible",
+      "domain": "Cisco",
+      "kind": "python",
+      "leader": "ronger4",
+      "backup": "shahargolshani",
+      "tier": 1,
+      "display_name": "cisco.intersight"
+    },
+    {
+      "repository": "ansible-collections/ansible.windows",
+      "domain": "Microsoft / Windows",
+      "kind": "powershell",
+      "leader": "Yaish25491",
+      "backup": "shahargolshani",
+      "tier": 2
+    },
+    {
+      "repository": "ansible-collections/microsoft.ad",
+      "domain": "Microsoft / Windows",
+      "kind": "powershell",
+      "leader": "ronger4",
+      "backup": null,
+      "tier": 2
+    },
+    {
+      "repository": "ansible-collections/microsoft.iis",
+      "domain": "Microsoft / Windows",
+      "kind": "powershell",
+      "leader": "Yaish25491",
+      "backup": null,
+      "tier": 2
+    },
+    {
+      "repository": "ansible-collections/microsoft.mecm",
+      "domain": "Microsoft / Windows",
+      "kind": "powershell",
+      "leader": "shahargolshani",
+      "backup": "mikemorency",
+      "tier": 2
+    },
+    {
+      "repository": "ansible-collections/microsoft.scom",
+      "domain": "Microsoft / Windows",
+      "kind": "powershell",
+      "leader": "shahargolshani",
+      "backup": "Yaish25491",
+      "tier": 2
+    },
+    {
+      "repository": "ansible-collections/microsoft.scvmm",
+      "domain": "Microsoft / Windows",
+      "kind": "powershell",
+      "leader": "Yaish25491",
+      "backup": null,
+      "tier": 2
+    },
+    {
+      "repository": "ansible-collections/microsoft.hyperv",
+      "domain": "Microsoft / Windows",
+      "kind": "powershell",
+      "leader": "Yaish25491",
+      "backup": "mikemorency",
+      "tier": 2
+    },
+    {
+      "repository": "ansible-collections/microsoft.wsl",
+      "domain": "Microsoft / Windows",
+      "kind": "powershell",
+      "leader": "mikemorency",
+      "backup": null,
+      "tier": 2
+    },
+    {
+      "repository": "ansible-collections/splunk.es",
+      "domain": "Splunk",
+      "kind": "python",
+      "leader": "shahargolshani",
+      "backup": "ronger4",
+      "tier": 1
+    },
+    {
+      "repository": "ansible-collections/splunk.enterprise",
+      "domain": "Splunk",
+      "kind": "python",
+      "leader": "shahargolshani",
+      "backup": "ronger4",
+      "tier": 1
+    },
+    {
+      "repository": "ansible-collections/splunk.itsi",
+      "domain": "Splunk",
+      "kind": "python",
+      "leader": "shahargolshani",
+      "backup": "ronger4",
+      "tier": 1
+    },
+    {
+      "repository": "ansible/splunk-eda-ta",
+      "domain": "Splunk",
+      "kind": "addon",
+      "leader": "shahargolshani",
+      "backup": "ronger4",
+      "compliance_exclusion": "EDA Technology Add-on; not an Ansible collection.",
+      "display_name": "splunk-eda-ta (EDA Technology Add-on)"
+    },
+    {
+      "repository": "ansible-collections/servicenow.itsm",
+      "domain": "ServiceNow",
+      "kind": "python",
+      "leader": "mikemorency",
+      "backup": "Yaish25491",
+      "tier": 1
+    },
+    {
+      "repository": "ansible-collections/azure",
+      "domain": "Cloud",
+      "kind": "python",
+      "leader": "p3ck",
+      "backup": "Yaish25491",
+      "tier": 3,
+      "display_name": "azure.azcollection"
+    },
+    {
+      "repository": "ansible-collections/google.cloud",
+      "domain": "Cloud",
+      "kind": "python",
+      "leader": "thekad",
+      "backup": "p3ck",
+      "tier": 3
+    },
+    {
+      "repository": "ansible-collections/ansible.oci",
+      "domain": "Cloud",
+      "kind": "python",
+      "leader": "ronger4",
+      "backup": "mikemorency",
+      "tier": 1
+    },
+    {
+      "repository": "ansible-collections/ansible.mysql",
+      "domain": "Database",
+      "kind": "python",
+      "leader": "ronger4",
+      "backup": null,
+      "tier": 1
+    },
+    {
+      "repository": "ansible-collections/ansible.mariadb",
+      "domain": "Database",
+      "kind": "python",
+      "leader": "ronger4",
+      "backup": null,
+      "tier": 1
+    },
+    {
+      "repository": "redhat-cop/infra.windows_ops",
+      "domain": "Validated Content",
+      "kind": "validated_content",
+      "leader": "Yaish25491",
+      "backup": "shahargolshani",
+      "tier": 2
+    },
+    {
+      "repository": "redhat-cop/infra.mecm_ops",
+      "domain": "Validated Content",
+      "kind": "validated_content",
+      "leader": "shahargolshani",
+      "backup": "mikemorency",
+      "tier": 2
+    },
+    {
+      "repository": "redhat-cop/cloud.vmware_ops",
+      "domain": "Validated Content",
+      "kind": "validated_content",
+      "leader": "mikemorency",
+      "backup": "p3ck",
+      "tier": 2
+    },
+    {
+      "repository": "redhat-cop/cloud.azure_ops",
+      "domain": "Validated Content",
+      "kind": "validated_content",
+      "leader": "p3ck",
+      "backup": "Yaish25491",
+      "tier": 2
+    },
+    {
+      "repository": "redhat-cop/cloud.gcp_ops",
+      "domain": "Validated Content",
+      "kind": "validated_content",
+      "leader": "thekad",
+      "backup": "p3ck",
+      "tier": 2
+    }
+  ]
+}
