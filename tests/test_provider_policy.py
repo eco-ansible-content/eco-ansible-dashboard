@@ -30,6 +30,37 @@ def matrix_job(versions, command="ansible-test units", name="tests"):
 
 
 class ProviderPolicyTests(unittest.TestCase):
+    def test_validated_tier_exempts_units_and_sonar_in_azure_without_changing_other_checks(self):
+        checks, report, _ = azure_evaluate('steps: [{bash: ansible-test integration}]', policy={**POLICY, 'repository_tiers': {SLUG: 2}})
+        self.assertEqual(report['tier'], 2)
+        for key in ('unit_tests', 'unit_core_versions', 'sonarcloud'):
+            self.assertEqual(checks[key]['status'], 'not_applicable')
+            self.assertNotIn('remediation_plan', checks[key])
+        self.assertEqual(checks['integration_tests']['status'], 'pass')
+        self.assertEqual(checks['certification']['status'], 'fail')
+
+    def test_external_azure_units_do_not_require_central_matrix_or_github_callers(self):
+        checks, _, _ = azure_evaluate(matrix_job(['2.18']), policy={**POLICY, 'repository_tiers': {SLUG: 3}})
+        self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(checks['unit_core_versions']['status'], 'not_applicable')
+        self.assertEqual(checks['unit_core_versions']['missing_versions'], [])
+
+    def test_external_azure_certification_accepts_import_validation_without_shared_matrix(self):
+        checks, _, _ = azure_evaluate('steps: [{bash: python -m galaxy_importer collection.tar.gz}]', policy={**POLICY, 'repository_tiers': {SLUG: 3}})
+        self.assertEqual(checks['certification']['status'], 'pass')
+        self.assertEqual(checks['certification']['required_versions'], [])
+
+    def test_external_mixed_ci_uses_local_github_evidence_unless_explicitly_overridden(self):
+        policy = {**POLICY, 'repository_tiers': {SLUG: 3}}
+        checks, _, _ = azure_evaluate('steps: [{bash: ansible-test integration}]', root=unit_workflow(), github=True, policy=policy)
+        self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(checks['unit_tests']['evaluation_provider'], 'github_actions')
+        checks, _, _ = azure_evaluate('steps: [{bash: ansible-test integration}]', root=unit_workflow(), github=True,
+                                     policy={**policy, 'check_providers': {SLUG: {'unit_tests': 'azure_pipelines'}}})
+        self.assertEqual(checks['unit_tests']['status'], 'fail')
+        self.assertEqual(checks['unit_tests']['evaluation_provider'], 'azure_pipelines')
+        self.assertNotIn('shared caller below', str(checks['unit_tests']['remediation_plan']))
+
     def test_azure_unit_matrix_reports_exact_missing_series_and_azure_fix(self):
         checks, report, _ = azure_evaluate(matrix_job(["stable-2.18", "2.20.1", "milestone"]))
         check = checks["unit_core_versions"]

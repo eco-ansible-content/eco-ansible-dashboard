@@ -1,8 +1,9 @@
 import base64
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
-from scripts.collect_status import APIError, GitHub
+from scripts.collect_status import APIError, GitHub, configured_repositories, load_config
 from scripts.compliance import CENTRAL_REQUIRED, CENTRAL_WORKFLOWS, collect_compliance, validate_policy
 
 SLUG = "example/collection"
@@ -69,6 +70,106 @@ def central_caller(*names, ref=CENTRAL_SHA):
 
 
 class ComplianceTests(unittest.TestCase):
+    def test_confirmed_tiers_cover_every_monitored_repo_or_explicit_exclusion(self):
+        config = load_config(Path(__file__).parents[1] / 'config/repos.json')
+        policy = config['compliance']
+        tiers, exclusions = policy['repository_tiers'], policy['excluded_repositories']
+        self.assertEqual(set(tiers) | set(exclusions), set(configured_repositories(config)))
+        expected_tier_two = set(policy['powershell_repositories']) | set(config['groups']['Validated Content'])
+        self.assertEqual({repo for repo, tier in tiers.items() if tier == 2}, expected_tier_two)
+        self.assertEqual({repo for repo, tier in tiers.items() if tier == 3},
+                         {'ansible-collections/azure', 'ansible-collections/google.cloud'})
+        self.assertTrue(all(tiers[repo] == 2 for repo in config['groups']['Validated Content']))
+        self.assertIn('ansible/splunk-eda-ta', exclusions)
+
+    def test_excluded_addon_has_no_checks_or_compliance_api_requests(self):
+        checks, report, api = evaluate(policy={'excluded_repositories': {SLUG.upper(): 'EDA add-on'}})
+        self.assertEqual(checks, {})
+        self.assertEqual(report['state'], 'excluded')
+        self.assertEqual(report['exclusion_reason'], 'EDA add-on')
+        api.data.assert_not_called()
+
+    def test_local_units_are_accepted_only_for_external_team_tier(self):
+        for tier in (1, 3):
+            checks, _, _ = evaluate(unit_workflow(), policy={'repository_tiers': {SLUG: tier}})
+            self.assertEqual(checks['unit_tests']['status'], 'pass' if tier == 3 else 'fail')
+            self.assertEqual(checks['unit_core_versions']['level'], 'informational' if tier == 3 else 'required')
+
+    def test_validated_content_requires_three_callers_but_not_units_or_sonar(self):
+        text = central_caller('certification.yml', 'changelog.yml', 'docs-lint.yml') + '  integration:\n    steps: [{run: ansible-test integration}]\n'
+        files = {f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16"',
+                 f'/repos/{SLUG}/contents/.github/dependabot.yml': 'updates: [{package-ecosystem: github-actions}]'}
+        checks, report, _ = evaluate(text, files, policy={'repository_tiers': {SLUG: 2}})
+        self.assertEqual(report['state'], 'compliant')
+        self.assertEqual(report['profile'], 'validated_content')
+        self.assertEqual(report['tier'], 2)
+        for key in ('unit_tests', 'unit_core_versions', 'sonarcloud'):
+            self.assertEqual(checks[key]['status'], 'not_applicable')
+            self.assertNotIn('remediation_plan', checks[key])
+        for key in ('certification', 'changelog', 'docs_lint'):
+            self.assertEqual(checks[key]['status'], 'pass')
+            self.assertEqual(checks[key]['level'], 'required')
+
+    def test_external_recommendations_do_not_block_compliance_or_require_shared_pins(self):
+        text = 'name: Certification\njobs:\n  test:\n    steps: [{run: make units}, {run: ansible-test integration}]\n'
+        files = {f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16"'}
+        checks, report, _ = evaluate(text, files, policy={'repository_tiers': {SLUG: 3}})
+        self.assertEqual(report['state'], 'compliant')
+        self.assertEqual(report['profile'], 'externally_owned')
+        self.assertEqual(checks['certification']['status'], 'pass')
+        self.assertEqual(checks['unit_tests']['status'], 'pass')
+        self.assertEqual(checks['workflow_pins']['status'], 'not_applicable')
+        self.assertEqual(checks['unit_core_versions']['status'], 'not_applicable')
+        for key in ('changelog', 'docs_lint', 'sonarcloud', 'dependabot'):
+            self.assertEqual(checks[key]['level'], 'recommended')
+            self.assertEqual(checks[key]['status'], 'fail')
+            self.assertNotIn('Missing required shared', checks[key]['observed'])
+
+    def test_external_named_units_workflow_is_configuration_evidence_not_execution(self):
+        for name, expected in (('Unit tests', 'pass'), ('Units', 'pass'), ('UNIT_TESTS', 'pass'), ('Community', 'fail')):
+            with self.subTest(name=name):
+                checks, _, _ = evaluate(f'name: {name}\njobs: {{tests: {{steps: [{{run: echo configured}}]}}}}', policy={'repository_tiers': {SLUG: 3}})
+                self.assertEqual(checks['unit_tests']['status'], expected)
+                if expected == 'pass':
+                    self.assertIn('configuration only', checks['unit_tests']['observed'])
+        checks, _, _ = evaluate('name: Units\njobs: {test: {if: false, steps: [{run: echo disabled}]}}', policy={'repository_tiers': {SLUG: 3}})
+        self.assertEqual(checks['unit_tests']['status'], 'fail')
+
+    def test_external_tier_does_not_inherit_team_powershell_exemptions(self):
+        checks, _, _ = evaluate(policy={'repository_tiers': {SLUG: 3}, 'powershell_repositories': [SLUG]})
+        self.assertEqual(checks['unit_tests']['level'], 'required')
+        self.assertEqual(checks['unit_tests']['status'], 'fail')
+        self.assertEqual(checks['sonarcloud']['level'], 'recommended')
+
+    def test_team_tier_requires_direct_counterpart_even_when_indirect_target_is_valid(self):
+        root = 'jobs: {wrapper: {uses: ./.github/workflows/wrapper.yml}}'
+        files = {f'/repos/{SLUG}/contents/.github/workflows/wrapper.yml': central_caller('units.yml')}
+        checks, report, _ = evaluate(root, files, policy={'repository_tiers': {SLUG: 1}}, workflows=[{'path': ROOT}],
+                                     tree={'tree': [{'path': ROOT, 'type': 'blob'}]})
+        self.assertEqual(checks['unit_tests']['status'], 'fail')
+        self.assertIn('indirect', checks['unit_tests']['observed'])
+        self.assertTrue(any(not call['direct'] for call in report['standards_workflows']))
+
+    def test_external_required_failures_still_block_even_when_all_recommendations_pass(self):
+        checks, report, _ = evaluate(central_caller(*CENTRAL_WORKFLOWS), policy={'repository_tiers': {SLUG: 3}})
+        self.assertEqual(checks['integration_tests']['status'], 'fail')
+        self.assertEqual(report['state'], 'non_compliant')
+
+    def test_tier_and_exclusion_policy_rejects_invalid_or_conflicting_assignments(self):
+        invalid = [
+            {'repository_tiers': {SLUG: tier}} for tier in (0, 4, True, '3', None)
+        ] + [
+            {'repository_tiers': []}, {'repository_tiers': {'invalid': 1}},
+            {'repository_tiers': {SLUG: 1, SLUG.upper(): 2}},
+            {'excluded_repositories': []}, {'excluded_repositories': {SLUG: ''}},
+            {'excluded_repositories': {SLUG: True}},
+            {'excluded_repositories': {SLUG: 'one', SLUG.upper(): 'two'}},
+            {'repository_tiers': {SLUG: 1}, 'excluded_repositories': {SLUG.upper(): 'excluded'}},
+        ]
+        for policy in invalid:
+            with self.subTest(policy=policy), self.assertRaises(ValueError):
+                validate_policy(policy)
+
     def test_central_callers_pass_only_their_corresponding_standards(self):
         checks, report, api = evaluate(central_caller('certification.yml', 'units.yml', 'changelog.yml'), central_files())
         for key in ('certification', 'unit_tests', 'unit_core_versions', 'changelog'):

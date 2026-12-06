@@ -686,6 +686,97 @@ test("contributor names and profile URLs are rendered safely", async () => {
   assert.match(markup, /href="#"/);
 });
 
+function tieredRepo() {
+  const repo = detailedReportRepo();
+  repo.compliance = {state:'non_compliant', tier:3, profile:'externally_owned', checks:[
+    {id:'unit_tests', title:'Unit tests', level:'required', status:'pass', observed:'Local units configured'},
+    {id:'integration_tests', title:'Integration tests', level:'required', status:'fail', observed:'Missing integration', remediation:'Wire the existing integration job'},
+    {id:'docs_lint', title:'Documentation lint', level:'recommended', status:'fail', observed:'Optional docs missing', remediation_plan:{steps:['Optional docs setup']}},
+    {id:'unit_core_versions', title:'Unit-test Core versions', level:'informational', status:'not_applicable', observed:'No shared matrix mandated'},
+  ]};
+  return repo;
+}
+
+test("tier cards count required checks and separate recommendations from blocking gaps", async () => {
+  const data=snapshot(); data.repositories=[tieredRepo()];
+  const app=await dashboard(data);
+  app.element('compliance-tab').listeners.get('click')();
+  const markup=app.element('compliance-list').innerHTML;
+  assert.match(markup, /Tier 3 · Owned by another team/);
+  assert.match(markup, /1 of 2/);
+  assert.match(markup, /1 recommended improvement/);
+  assert.doesNotMatch(markup, /Optional docs missing|1 exempt/);
+  assert.match(markup, /Integration tests/);
+});
+
+test("tiered copied reports include every level but fixes only for failed required checks", async () => {
+  const app=await dashboard(snapshot()); app.context.repo=tieredRepo();
+  const md=vm.runInContext('complianceReportMarkdown(repo)',app.context);
+  assert.match(md, /Requirement \| Level \| Current status \| Result/);
+  assert.match(md, /Documentation lint \| Recommended \| Optional docs missing \| Fail/);
+  assert.match(md, /Unit-test Core versions \| Informational/);
+  assert.match(md, /### Integration tests/);
+  assert.doesNotMatch(md, /### Documentation lint|Optional docs setup|### Unit tests/);
+});
+
+test("tiered reports distinguish optional guidance and preserve tier levels in both downloads", async () => {
+  const data=snapshot(); data.repositories=[tieredRepo()];
+  const app=await dashboard(data); prepareCopy(app); app.context.repo=data.repositories[0];
+  vm.runInContext('openComplianceReport(repo,null)',app.context);
+  const markup=app.element('compliance-dialog').innerHTML;
+  assert.match(markup, /Tier 3 · Owned by another team/);
+  assert.match(markup, /Recommended<\/div>/);
+  assert.match(markup, /Optional guidance/);
+  assert.match(markup, /Only required checks affect the verdict/);
+  for(const format of ['md','csv']){
+    const content=vm.runInContext('teamComplianceReport(view.snapshot,"'+format+'").content',app.context);
+    assert.match(content, /Tier/);
+    assert.match(content, /Fail \(recommended\)/);
+    assert.match(content, /Not applicable \(informational\)/);
+  }
+});
+
+test("copied fixes consolidate a shared units caller without dropping either result", async () => {
+  const app=await dashboard(snapshot()); const repo=tieredRepo();
+  const example={language:'yaml',content:'jobs: {units: {uses: central/units.yml@pin}}'};
+  repo.compliance.checks=['unit_tests','unit_core_versions'].map((id,i)=>({id,title:i?'Core versions':'Unit tests',level:'required',status:'fail',observed:'Missing',remediation_plan:{file:'units.yml',example,steps:[i?'Delegate Core coverage':'Call shared units']}}));
+  app.context.repo=repo;
+  const md=vm.runInContext('complianceReportMarkdown(repo)',app.context);
+  assert.match(md,/Unit tests \| Required/); assert.match(md,/Core versions \| Required/);
+  assert.equal((md.match(/### /g)||[]).length,1);
+  assert.match(md,/Call shared units/); assert.match(md,/Delegate Core coverage/);
+});
+
+test("excluded add-ons remain monitored but are absent from compliance views totals and exports", async () => {
+  const data = contributorSnapshot();
+  data.repositories[0].name = 'splunk-eda-ta';
+  data.repositories[0].full_name = 'ansible/splunk-eda-ta';
+  data.repositories[0].compliance = {state:'excluded', checks:[], exclusion_reason:'EDA add-on'};
+  const app = await dashboard(data);
+  assert.equal(app.element('repo-count').textContent, 3);
+  assert.match(app.element('repo-list').innerHTML, /splunk-eda-ta/);
+  assert.equal(app.element('compliance-count').textContent, 2);
+  assert.equal(app.element('compliance-total').textContent, 2);
+  assert.equal(app.element('compliance-failed').textContent, 2);
+  assert.equal(app.element('compliance-unknown').textContent, 0);
+  vm.runInContext('setView("compliance")', app.context);
+  assert.doesNotMatch(app.element('compliance-list').innerHTML, /splunk-eda-ta/);
+  assert.equal(app.element('shown-count').textContent, 'Showing 2 of 2 repositories');
+  for (const format of ['md','csv']) {
+    const content = vm.runInContext('teamComplianceReport(view.snapshot, "' + format + '").content', app.context);
+    assert.doesNotMatch(content, /splunk-eda-ta/);
+    assert.match(content, /example\/beta/);
+  }
+  vm.runInContext('setView("issues")', app.context);
+  assert.match(app.element('issue-list').innerHTML, /splunk-eda-ta/);
+  app.element('contributor').value = 'yaish25491';
+  app.element('contributor').listeners.get('change')();
+  vm.runInContext('setView("repositories")', app.context);
+  assert.match(app.element('repo-list').innerHTML, /splunk-eda-ta/);
+  vm.runInContext('setView("compliance")', app.context);
+  assert.equal(app.element('shown-count').textContent, 'Showing 0 of 2 repositories');
+});
+
 test("team Markdown exports every repository and requirement independently of filters", async () => {
   const data = snapshot();
   data.generated_at = '2026-11-29T08:00:00Z';

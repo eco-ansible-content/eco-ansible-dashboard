@@ -13,6 +13,28 @@ class RemediationTests(unittest.TestCase):
     def plan(self, kind, status="fail", providers=None, policy=None, ref=LATEST_SHA):
         return build_remediation(self.repo, {"id": kind, "title": "Unit tests", "status": status, "observed": "Matrix could not be resolved", "sources": [{"label": "Existing evidence", "url": "https://github.com/example/collection/blob/head/ci.yml"}]}, providers or [], policy or {}, "head", ref)
 
+    def test_external_fixes_preserve_local_ci_instead_of_forcing_shared_adoption(self):
+        policy = {'repository_tiers': {'example/collection': 3}}
+        for kind in ('certification', 'unit_tests'):
+            plan = self.plan(kind, policy=policy)
+            self.assertIn('optional for Tier 3', plan['summary'])
+            self.assertNotIn('example', plan)
+            self.assertTrue(any('preserve' in step.lower() for step in plan['steps']))
+            self.assertTrue(all('collections-standards/' in source['url'] for source in plan['references']))
+
+    def test_recommendations_are_optional_and_exempt_checks_get_no_fix(self):
+        check = {'id':'docs_lint', 'title':'Documentation lint', 'status':'fail', 'observed':'Missing', 'level':'recommended'}
+        plan = build_remediation(self.repo, check, [], {'repository_tiers': {'example/collection': 3}}, 'head', LATEST_SHA)
+        self.assertIn('Optional improvement', plan['summary'])
+        self.assertIn('@' + LATEST_SHA, plan['example']['content'])
+        self.assertIsNone(build_remediation(self.repo, {**check, 'level':'not_applicable'}, [], {}, 'head', LATEST_SHA))
+        self.assertIsNone(build_remediation(self.repo, {**check, 'level':'informational'}, [], {}, 'head', LATEST_SHA))
+
+    def test_external_unknown_evidence_does_not_generate_a_speculative_migration(self):
+        plan = self.plan('unit_tests', status='unknown', policy={'repository_tiers': {'example/collection': 3}})
+        self.assertNotIn('example', plan)
+        self.assertTrue(any('do not replace working CI' in step for step in plan['steps']))
+
     def test_shared_fix_adapts_existing_filename_and_branch_and_pins_latest_sha(self):
         providers = [{"id": "github_actions", "sources": [{"label": ".github/workflows/certification_check.yaml"}]}]
         plan = self.plan("certification", providers=providers)
