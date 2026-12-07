@@ -14,8 +14,8 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/RedHatText-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/RedHatDisplay-Medium.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=f6f1785a87db">
-  <script defer src="app.js?v=f3838e2ffd14"></script>
+  <link rel="stylesheet" href="styles.css?v=c6d381bb8362">
+  <script defer src="app.js?v=23aefbca85c9"></script>
 </head>
 <body>
   <a class="skip-link" href="#dashboard">Skip to dashboard</a>
@@ -53,7 +53,20 @@
       </details>
     </section>
     <p id="report-download-feedback" class="reload-feedback" role="status" hidden></p>
-    <nav class="view-tabs" aria-label="Dashboard views"><button id="repositories-tab" class="active" type="button" aria-pressed="true" data-view="repositories">Repositories <span id="repo-count">0</span></button><button id="issues-tab" type="button" aria-pressed="false" data-view="issues">Needs triage <span id="issue-count">—</span></button><button id="compliance-tab" type="button" aria-pressed="false" data-view="compliance">Compliance <span id="compliance-count">—</span></button></nav>
+    <section id="owners-overview" class="overview" aria-label="Ownership summary" hidden>
+      <div><strong id="owners-total">—</strong><span>repositories</span></div>
+      <div><strong id="owners-people">—</strong><span>owners</span></div>
+      <div><strong id="owners-covered">—</strong><span>leader and backup assigned</span></div>
+      <details id="owners-download" class="report-download">
+        <summary id="owners-download-toggle">Download owners <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary>
+        <div class="report-download-options">
+          <button id="download-owners-markdown" type="button" disabled>Markdown (.md)</button>
+          <button id="download-owners-csv" type="button" disabled>CSV (.csv)</button>
+        </div>
+      </details>
+    </section>
+    <p id="owners-download-feedback" class="reload-feedback" role="status" hidden></p>
+    <nav class="view-tabs" aria-label="Dashboard views"><button id="repositories-tab" class="active" type="button" aria-pressed="true" data-view="repositories">Repositories <span id="repo-count">0</span></button><button id="issues-tab" type="button" aria-pressed="false" data-view="issues">Needs triage <span id="issue-count">—</span></button><button id="compliance-tab" type="button" aria-pressed="false" data-view="compliance">Compliance <span id="compliance-count">—</span></button><button id="owners-tab" type="button" aria-pressed="false" data-view="owners">Owners <span id="owners-count">—</span></button></nav>
     <div id="details-display" class="details-display" hidden><span>Repository details</span><div role="group" aria-label="Repository details display"><button type="button" data-details-display="floating" aria-pressed="true">Floating window</button><button type="button" data-details-display="inline" aria-pressed="false">In-tile panel</button></div><span class="details-display-note">3:4 view · scroll inside</span></div>
     <section class="workspace" aria-label="Repository and issue browser">
         <form id="for-me-picker" class="for-me-picker" aria-label="Remember your name" hidden>
@@ -76,6 +89,7 @@
       <div id="repo-list" class="content-list" aria-live="polite" aria-busy="true"><div class="empty-state"><h2>Loading repository status</h2><p>Fetching the latest published snapshot.</p></div></div>
       <div id="issue-list" class="content-list" aria-live="polite" hidden></div>
       <div id="compliance-list" class="content-list" aria-live="polite" hidden></div>
+      <div id="owners-list" class="content-list" aria-live="polite" hidden></div>
       <div class="list-footer"><span id="shown-count">Loading repositories…</span><span id="refresh-description">Collection scheduled every 30 minutes</span></div>
     </section>
     <details class="reading-guide">
@@ -98,7 +112,8 @@
         <p><strong>Unknown does not necessarily mean something is broken.</strong> A release workflow that runs only for tags may have no run on the latest default-branch commit. Open repository details to inspect individual workflows and their GitHub links.</p>
         <p><strong>Core:</strong> supported versions come from <code>meta/runtime.yml</code>. CI tested versions are configured coverage from public CI definitions, including Azure Pipelines and reusable workflows; they do not imply a successful run. Open repository details for source links.</p>
         <p><strong>Main Contributors:</strong> the team's assigned leader and backup, with GitHub identities verified from public collection commits. These assignments are maintained in the dashboard configuration; they are not a ranking of historical commit counts. The Contributor filter applies to collections in every view, including issues needing triage in those collections. Unassigned roles remain explicit.</p>
-        <p><strong>My Repos / All Repos:</strong> the header toggle shows whether your personal contributor filter is active in Repositories or Compliance. Choose your name once to switch to My Repos; press again to return to All Repos. Change name updates the saved choice. Your name is remembered only in this browser; it is a preference, not a GitHub sign-in. Each new page load starts with all contributors. Search, domain and status filters still apply.</p>
+        <p><strong>Owners:</strong> consolidates the leader and backup roster that was previously tracked in a separate team spreadsheet. The dashboard configuration is the source of truth; the spreadsheet is not read at runtime. Owner cards summarize each person's leader and backup load and select that person in the Contributor filter; selecting a card again clears it. Coverage notes make missing roles explicit, and the roster can be downloaded as Markdown or CSV.</p>
+        <p><strong>My Repos / All Repos:</strong> the header toggle shows whether your personal contributor filter is active in Repositories, Compliance or Owners. Choose your name once to switch to My Repos; press again to return to All Repos. Change name updates the saved choice. Your name is remembered only in this browser; it is a preference, not a GitHub sign-in. Each new page load starts with all contributors. Search, domain and status filters still apply.</p>
         <p><strong>Compliance:</strong> Checks follow the team standards: S1 shared workflows, S2 integration tests, S3 Dependabot for GitHub Actions and S4 minimum supported Core. Only S1 depends on the repository's tier. Tier 1 (Python collections we own) must call all five shared workflows. Tier 2 (PowerShell collections and validated content) is exempt from unit tests/Core coverage and SonarCloud. Tier 3 (repositories owned by other teams) may use any recognized certification workflow and any recognized unit-test setup; the shared changelog, documentation lint and SonarCloud workflows are Recommended, which never makes a repository non-compliant. Each check is evaluated in its CI provider. In tiers 1 and 2, GitHub Actions checks for certification, unit tests/Core coverage, changelog, documentation lint and SonarCloud require a direct caller of their matching reusable collections-standards workflow. Azure checks use reachable pipeline commands and tasks; reports list required, detected and missing Core versions. Mixed repositories can satisfy different checks in different providers. When a missing check has no known owner, its report offers both implementation options. Every central GitHub caller, in any tier, must use a full 40-character commit SHA pin; Azure jobs do not use these callers. GitHub Actions Dependabot updates apply where GitHub workflow files exist. Integration tests require no fixed Core-version matrix. Every collection must declare a minimum supported stable Core version at or above <span id="minimum-core-floor">2.16</span> in <code>meta/runtime.yml</code>. Disabled GitHub workflows count as configuration and are identified in provider notes. Green means all applicable configuration standards are met; red identifies known gaps. Not verified means evidence is incomplete, version bindings cannot be resolved, or a required target cannot be reused. EDA add-ons excluded by policy remain monitored outside Compliance. Open View report for provider details, evidence chains, verdicts and provider-specific fixes. Configuration does not establish successful execution, secret availability, SonarCloud quality-gate results or test-target coverage.</p>
         <p><strong>Issues:</strong> Needs triage lists, per repository, open issues created less than 30 days ago that have no assignee and either no labels or a configured needs-triage label. Any other label, or any assignee, removes an issue from the list; comments are not considered. Total open issues counts all currently open issues, regardless of age, and excludes pull requests. Total open pull requests counts all currently open pull requests. Summary totals cover the whole team and ignore filters.</p>
         <p><strong>Update schedule:</strong> fresh data collection is scheduled every 30 minutes, at 7 and 37 minutes past each hour (UTC). Collection also runs after pushes to this dashboard’s <code>main</code> branch, or manually through Actions → Dashboard → Run workflow in the dashboard repository. Changes in monitored repositories appear after the next successful collection and deployment. GitHub can delay or drop scheduled runs, so this interval is an intended cadence rather than a guaranteed refresh.</p>
