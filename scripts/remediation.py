@@ -196,6 +196,13 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
                 f"Resolve this evidence gap: {check['observed']}",
                 "Fix YAML/read-access problems or replace an unresolvable version expression with an accurately supported stable version range, then collect again. Do not infer support from the CI matrix.",
             ]
+        if kind == "codeowners":
+            plan["summary"] = f"Verify {slug}'s CODEOWNERS file before changing code owners."
+            plan["steps"] = [
+                f"Open .github/CODEOWNERS, CODEOWNERS and docs/CODEOWNERS at scanned commit {commit or branch}. GitHub uses the first one it finds.",
+                f"Resolve this evidence gap: {check['observed']}",
+                "Fix read-access problems or an oversized file, then collect again.",
+            ]
         if kind == "workflow_pins":
             plan["summary"] = f"Verify every central workflow caller in {slug} before updating commit pins."
             plan["steps"] = [
@@ -280,6 +287,18 @@ def build_remediation(repo, check, providers, policy, commit, standards_sha=None
         plan["example"] = {"language": "yaml", "content": 'version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /\n    schedule:\n      interval: weekly\n'}
         plan["references"] = [{"label": "Central standards — Dependabot configuration", "url": f"{standards_url}/.github/dependabot.yml" if ref else standards_url}, guide]
         plan["verification"][0] = "After merging, check GitHub's Dependency graph → Dependabot for configuration errors and confirm github-actions updates are enabled."
+    elif kind == "codeowners":
+        team = "@ansible-collections/eco-ansible-content"
+        plan["file"] = ".github/CODEOWNERS (or the existing CODEOWNERS or docs/CODEOWNERS)"
+        plan["summary"] = f"Name the team's GitHub group in the default (*) rule of {slug}'s CODEOWNERS."
+        plan["steps"] = [
+            "Edit the CODEOWNERS file GitHub already uses: .github/CODEOWNERS, then CODEOWNERS in the repository root, then docs/CODEOWNERS. GitHub reads only the first one it finds. If none exists, create .github/CODEOWNERS; do not add a competing second file.",
+            f"Add {team} to the line that starts with *, keeping any existing owners on it. Keep that default rule above more specific path rules, because the last matching rule wins.",
+            "Make sure the team has write access to the repository. GitHub ignores code owners without write access.",
+        ]
+        plan["example"] = {"language": "text", "content": f"* {team}\n"}
+        plan["references"] = [guide]
+        plan["verification"][0] = "After merging, open the CODEOWNERS file on GitHub, confirm it shows no errors, and check that new pull requests request a review from the team."
     elif kind == "integration_tests":
         powershell = slug.lower() in {value.lower() for value in policy.get("powershell_repositories", [])}
         location = ", ".join(roots) if roots else ".github/workflows/ansible-test.yml or the existing integration workflow"

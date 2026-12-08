@@ -1,11 +1,12 @@
 """S1 compliance tiers: which shared workflows a repository must call, by owner and collection kind."""
 import re
 
-# Each dashboard check belongs to one team standard. Only S1 is tiered.
+# Each dashboard check belongs to one team standard. S1 is tiered; S5 applies
+# only to team-owned repositories (tiers 1 and 2).
 STANDARD_IDS = {
     "certification": "S1", "unit_tests": "S1", "unit_core_versions": "S1", "changelog": "S1",
     "docs_lint": "S1", "sonarcloud": "S1", "workflow_pins": "S1",
-    "integration_tests": "S2", "dependabot": "S3", "minimum_core_version": "S4",
+    "integration_tests": "S2", "dependabot": "S3", "minimum_core_version": "S4", "codeowners": "S5",
 }
 KIND_LISTS = {
     "powershell": "powershell_repositories",
@@ -21,7 +22,8 @@ KIND_LABELS = {
 TIER_LEVELS = {
     1: {},
     2: {"unit_tests": "not_applicable", "unit_core_versions": "not_applicable", "sonarcloud": "not_applicable"},
-    3: {"unit_core_versions": "not_applicable", "changelog": "recommended", "docs_lint": "recommended", "sonarcloud": "recommended"},
+    3: {"unit_core_versions": "not_applicable", "changelog": "recommended", "docs_lint": "recommended", "sonarcloud": "recommended",
+        "codeowners": "not_applicable"},
 }
 # In tier 3 these requirements accept any recognized implementation, not only the shared caller.
 TIER3_FLEXIBLE = {"certification", "unit_tests"}

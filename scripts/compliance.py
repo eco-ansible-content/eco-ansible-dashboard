@@ -29,7 +29,11 @@ STANDARD_TITLES = {
     "dependabot": "Dependabot for GitHub Actions",
     "minimum_core_version": "Minimum supported Ansible Core",
     "workflow_pins": "Shared workflow commit pins",
+    "codeowners": "Team in CODEOWNERS",
 }
+# GitHub uses the first CODEOWNERS file it finds, in this order.
+CODEOWNERS_PATHS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+CODEOWNERS_TEAM = re.compile(r"^\*\s+.*@ansible-collections/eco-ansible-content(\s.*)?$")
 EXPRESSION = re.compile(r"\$\{\{\s*(matrix|inputs)\.([\w.-]+)\s*\}\}")
 STANDARDS_REPOSITORY = "eco-ansible-content/collections-standards"
 # These are accepted entry points, not a blanket approval of any file in the
@@ -50,6 +54,9 @@ NOT_REQUIRED = {
     "powershell": "Exempt: tier 2 PowerShell collections do not require this check.",
     "validated_content": "Exempt: tier 2 validated content repositories do not require this check.",
     "other_team": "Not required in tier 3: unit tests may run in any recognized form, so the shared units Core-version matrix does not apply.",
+}
+NOT_REQUIRED_STANDARDS = {
+    "codeowners": "Not required in tier 3: only team-owned repositories must name the team in CODEOWNERS.",
 }
 
 
@@ -487,6 +494,29 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
     if runtime:
         record("minimum_core_version", slug, "meta/runtime.yml", ref, "Declared requires_ansible range")
 
+    codeowners_errors, codeowners_path, codeowners_text = [], None, None
+    for path in CODEOWNERS_PATHS:
+        if tree_complete and path not in paths:
+            continue
+        codeowners_text = read(slug, path, ref, codeowners_errors)
+        if codeowners_text is not None:
+            codeowners_path = path
+            break
+        if codeowners_errors:
+            # An unreadable earlier file may be the one GitHub uses.
+            break
+    team_line = next((line.strip() for line in (codeowners_text or "").splitlines() if CODEOWNERS_TEAM.match(line)), None)
+    if codeowners_errors:
+        codeowners_status, codeowners_observed = "unknown", "; ".join(codeowners_errors) + ". CODEOWNERS could not be verified."
+    elif codeowners_path is None:
+        codeowners_status, codeowners_observed = "fail", "No CODEOWNERS file found in .github/, the repository root or docs/."
+    elif team_line:
+        codeowners_status, codeowners_observed = "pass", f"{codeowners_path} default rule names the team: {team_line[:200]}"
+    else:
+        codeowners_status, codeowners_observed = "fail", f"{codeowners_path} has no default (*) rule naming @ansible-collections/eco-ansible-content."
+    if codeowners_path:
+        record("codeowners", slug, codeowners_path, ref, "CODEOWNERS file")
+
     remediation = {
         "certification": "Call collections-standards/.github/workflows/certification.yml.",
         "unit_tests": "Call collections-standards/.github/workflows/units.yml.",
@@ -498,6 +528,7 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         "dependabot": "Add a github-actions update entry to .github/dependabot.yml.",
         "minimum_core_version": f"Declare an accurately supported requires_ansible range at or above {minimum_core} in meta/runtime.yml.",
         "workflow_pins": "Pin every collections-standards workflow call to a full 40-character commit SHA.",
+        "codeowners": "Name @ansible-collections/eco-ansible-content in the default * rule of CODEOWNERS.",
     }
     if tier == 3:
         remediation["certification"] = "Call a certification workflow: " + TIER3_ACCEPTED["certification"] + "."
@@ -518,6 +549,8 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
         confidence = "explicit"
         if standard == "minimum_core_version":
             status, observed, errors = support_status, support_observed, []
+        if standard == "codeowners":
+            status, observed, errors = codeowners_status, codeowners_observed, []
         if standard == "workflow_pins":
             unpinned = [item for item in standards_workflows if not item["sha_pinned"]]
             status = "fail" if unpinned else "unknown" if workflow_errors or not standards_workflows else "pass"
@@ -606,7 +639,7 @@ def collect_compliance(api, repo, workflows, head_sha, policy=None):
             status, observed = "not_applicable", "No GitHub Actions workflow files found; github-actions dependency updates do not apply."
         level = requirement_level(standard, tier)
         if level == "not_applicable":
-            status, observed = "not_applicable", NOT_REQUIRED[profile["collection_kind"]]
+            status, observed = "not_applicable", NOT_REQUIRED_STANDARDS.get(standard) or NOT_REQUIRED[profile["collection_kind"]]
             check_notes[standard] = []
             extra.pop("requirement", None)
             extra.update({key: [] for key in ("required_versions", "missing_versions", "missing_components") if key in extra})

@@ -10,6 +10,7 @@ SLUG = "example/collection"
 ROOT = ".github/workflows/ci.yml"
 CENTRAL = "eco-ansible-content/collections-standards"
 CENTRAL_SHA = "262daf453f9213ba9761dfa54624be8b9ed41555"
+CODEOWNERS_FILES = {f"/repos/{SLUG}/contents/.github/CODEOWNERS": "* @ansible-collections/eco-ansible-content\n"}
 
 
 def response(text):
@@ -163,7 +164,7 @@ class ComplianceTests(unittest.TestCase):
 
     def test_reports_use_descriptive_identifiers(self):
         _, report, _ = evaluate()
-        self.assertEqual([check['id'] for check in report['checks']], ['certification', 'unit_tests', 'integration_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'dependabot', 'minimum_core_version', 'workflow_pins'])
+        self.assertEqual([check['id'] for check in report['checks']], ['certification', 'unit_tests', 'integration_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'dependabot', 'minimum_core_version', 'workflow_pins', 'codeowners'])
 
     def test_central_branches_and_tags_are_accepted_and_reported(self):
         for ref in ('main', '0.0.2', 'release/stable', 'v1.0+build'):
@@ -204,7 +205,7 @@ class ComplianceTests(unittest.TestCase):
     def test_complete_centralized_powershell_profile_still_requires_integration_and_dependabot(self):
         root = central_caller('certification.yml', 'changelog.yml', 'docs-lint.yml') + '  integration:\n    steps: [{run: make integration}]\n'
         files = {**central_files(), f'/repos/{SLUG}/contents/.github/dependabot.yml': 'updates: [{package-ecosystem: github-actions}]',
-                 f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"'}
+                 f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"', **CODEOWNERS_FILES}
         checks, report, _ = evaluate(root, files, {'powershell_repositories': [SLUG]})
         self.assertEqual(report['state'], 'compliant')
         self.assertEqual(checks['unit_tests']['status'], 'not_applicable')
@@ -248,7 +249,7 @@ class ComplianceTests(unittest.TestCase):
         self.assertTrue(any("Windows module coverage" in note for note in checks["integration_tests"]["notes"]))
         self.assertEqual(checks["changelog"]["status"], "unknown")
         self.assertEqual(checks["dependabot"]["status"], "fail")
-        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["certification", "dependabot", "minimum_core_version"])
+        self.assertEqual([check["id"] for check in report["checks"] if check["status"] == "fail"], ["certification", "dependabot", "minimum_core_version", "codeowners"])
 
     def test_azure_provider_is_not_inferred_from_domain_or_exemptions(self):
         tree = {"tree": [{"path": "ci/azure-pipelines-tests.yaml", "type": "blob"}]}
@@ -458,7 +459,7 @@ jobs:
         root = central_caller(*CENTRAL_WORKFLOWS) + """  integration:
     steps: [{run: make integration}]
 """
-        _, result, _ = evaluate(root, {**central_files(), f"/repos/{SLUG}/contents/.github/dependabot.yml": "updates: [{package-ecosystem: github-actions}]", f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"'}, {"required_core_versions": ["99.99"]})
+        _, result, _ = evaluate(root, {**central_files(), f"/repos/{SLUG}/contents/.github/dependabot.yml": "updates: [{package-ecosystem: github-actions}]", f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"', **CODEOWNERS_FILES}, {"required_core_versions": ["99.99"]})
         self.assertEqual(result["state"], "compliant")
         self.assertEqual(result["required_core_versions"], [])
 
@@ -512,12 +513,12 @@ jobs:
     def test_an_otherwise_complete_collection_passes_without_the_internal_lint(self):
         root = central_caller(*CENTRAL_WORKFLOWS) + '  integration:\n    steps: [{run: make integration}]\n'
         files = {f'/repos/{SLUG}/contents/.github/dependabot.yml': 'updates: [{package-ecosystem: github-actions}]',
-                 f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"',
+                 f'/repos/{SLUG}/contents/meta/runtime.yml': 'requires_ansible: ">=2.16.0"', **CODEOWNERS_FILES,
                  f'/repos/{CENTRAL}/contents/.github/workflows/gh-workflow-lint.yml': 'on: [push, pull_request]\njobs: {lint: {steps: [{run: actionlint}]}}'}
         for extra in ('', f'  internal_lint:\n    uses: {CENTRAL}/.github/workflows/gh-workflow-lint.yml@main\n'):
             checks, report, _ = evaluate(root + extra, files)
             self.assertEqual(report['state'], 'compliant')
-            self.assertEqual(len(checks), 10)
+            self.assertEqual(len(checks), 11)
             self.assertTrue(all(check['status'] == 'pass' for check in checks.values()))
             self.assertNotIn('workflow_lint', checks)
 
@@ -574,11 +575,61 @@ jobs:
         self.assertEqual(checks['workflow_pins']['status'], 'unknown')
 
 
+class CodeownersTests(unittest.TestCase):
+    def test_default_rule_naming_the_team_passes_in_any_supported_location(self):
+        for path, text in (('.github/CODEOWNERS', '* @ansible-collections/eco-ansible-content\n'),
+                           ('CODEOWNERS', '# Owners\n*   @someone @ansible-collections/eco-ansible-content @other\r\n/docs/ @writers\n'),
+                           ('docs/CODEOWNERS', '*\t@ansible-collections/eco-ansible-content # team\n')):
+            checks, _, _ = evaluate(files={f'/repos/{SLUG}/contents/{path}': text})
+            self.assertEqual(checks['codeowners']['status'], 'pass', path)
+            self.assertEqual(checks['codeowners']['standard'], 'S5')
+            self.assertIn(path, checks['codeowners']['observed'])
+            self.assertIn(f'/blob/head/{path}', checks['codeowners']['sources'][0]['url'])
+
+    def test_missing_file_or_default_rule_fails(self):
+        checks, _, _ = evaluate()
+        self.assertEqual(checks['codeowners']['status'], 'fail')
+        self.assertIn('No CODEOWNERS file', checks['codeowners']['observed'])
+        self.assertEqual(checks['codeowners']['remediation_plan']['example']['content'], '* @ansible-collections/eco-ansible-content\n')
+        team = '@ansible-collections/eco-ansible-content'
+        for text in ('* @someone\n', f'/plugins/ {team}\n', f'# * {team}\n', f' * {team}\n', f'*{team}\n', f'*\n{team}\n',
+                     '* @eco-ansible-content\n', '* @other-org/eco-ansible-content\n', f'* {team}-bots\n', f'* {team}2 @someone\n'):
+            checks, _, _ = evaluate(files={f'/repos/{SLUG}/contents/.github/CODEOWNERS': text})
+            self.assertEqual(checks['codeowners']['status'], 'fail', text)
+            self.assertIn('no default (*) rule', checks['codeowners']['observed'])
+
+    def test_only_the_file_github_uses_counts(self):
+        files = {f'/repos/{SLUG}/contents/.github/CODEOWNERS': '* @someone\n',
+                 f'/repos/{SLUG}/contents/CODEOWNERS': '* @ansible-collections/eco-ansible-content\n'}
+        checks, _, _ = evaluate(files=files)
+        self.assertEqual(checks['codeowners']['status'], 'fail')
+        self.assertIn('.github/CODEOWNERS', checks['codeowners']['observed'])
+
+    def test_unreadable_codeowners_is_unverified(self):
+        files = {f'/repos/{SLUG}/contents/.github/CODEOWNERS': APIError(403, 'Denied'),
+                 f'/repos/{SLUG}/contents/CODEOWNERS': '* @ansible-collections/eco-ansible-content\n'}
+        checks, _, _ = evaluate(files=files)
+        self.assertEqual(checks['codeowners']['status'], 'unknown')
+        self.assertNotIn('example', checks['codeowners']['remediation_plan'])
+        # Without a complete tree, files are still read directly in GitHub's order.
+        checks, _, _ = evaluate(files={f'/repos/{SLUG}/contents/docs/CODEOWNERS': '* @ansible-collections/eco-ansible-content\n'}, tree=APIError(403, 'Denied'))
+        self.assertEqual(checks['codeowners']['status'], 'pass')
+
+    def test_required_for_team_owned_tiers_and_not_applicable_in_tier_3(self):
+        for policy in ({'powershell_repositories': [SLUG]}, {'validated_content_repositories': [SLUG]}):
+            checks, _, _ = evaluate(policy=policy)
+            self.assertEqual((checks['codeowners']['level'], checks['codeowners']['status']), ('required', 'fail'))
+        checks, _, _ = evaluate(policy={'other_team_repositories': [SLUG]})
+        self.assertEqual((checks['codeowners']['level'], checks['codeowners']['status']), ('not_applicable', 'not_applicable'))
+        self.assertIn('team-owned', checks['codeowners']['observed'])
+        self.assertNotIn('remediation_plan', checks['codeowners'])
+
+
 PARTNER = "ansible-collections/partner-certification-checker"
 PARTNER_FILES = {f"/repos/{PARTNER}": {"private": False},
                  f"/repos/{PARTNER}/contents/.github/workflows/certification-reusable.yml": "on: {workflow_call: {}}\njobs: {check: {steps: [{run: echo ok}]}}"}
 SUPPORT_FILES = {f"/repos/{SLUG}/contents/.github/dependabot.yml": "updates: [{package-ecosystem: github-actions}]",
-                 f"/repos/{SLUG}/contents/meta/runtime.yml": 'requires_ansible: ">=2.16.0"'}
+                 f"/repos/{SLUG}/contents/meta/runtime.yml": 'requires_ansible: ">=2.16.0"', **CODEOWNERS_FILES}
 OTHER_TEAM = {"other_team_repositories": [SLUG]}
 
 
@@ -587,7 +638,7 @@ class TierTests(unittest.TestCase):
         checks, report, _ = evaluate()
         self.assertEqual({key: check['standard'] for key, check in checks.items()}, {
             'certification': 'S1', 'unit_tests': 'S1', 'unit_core_versions': 'S1', 'changelog': 'S1', 'docs_lint': 'S1',
-            'sonarcloud': 'S1', 'workflow_pins': 'S1', 'integration_tests': 'S2', 'dependabot': 'S3', 'minimum_core_version': 'S4'})
+            'sonarcloud': 'S1', 'workflow_pins': 'S1', 'integration_tests': 'S2', 'dependabot': 'S3', 'minimum_core_version': 'S4', 'codeowners': 'S5'})
         self.assertTrue(all(check['level'] == 'required' for check in checks.values()))
         self.assertEqual((report['tier'], report['collection_kind'], report['owned'], report['profile']), (1, 'python', True, 'standard'))
         self.assertEqual(report['tier_label'], 'Tier 1 · Python collection')
