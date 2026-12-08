@@ -226,6 +226,7 @@ Checks are grouped by team standard. Each requirement in View report carries its
 | S2 | All repos | Run integration tests in CI. | Integration tests |
 | S3 | All repos | Use Dependabot for GitHub Actions updates. | Dependabot for GitHub Actions |
 | S4 | All repos | Declare a minimum supported ansible-core version at or above the current floor. | Minimum supported Ansible Core |
+| S5 | Team-owned repos (tiers 1 and 2) | Name the team's GitHub group in the default `*` rule of CODEOWNERS. | Team in CODEOWNERS |
 
 ### S1 compliance tiers
 
@@ -241,7 +242,7 @@ S1 follows the tiers in the [collection developer guide](https://github.com/eco-
 | SonarCloud workflow | Shared caller | Not applicable | Recommended |
 | Shared workflow commit pins | Required | Required | Required for every shared caller in use; not applicable when there are none |
 
-S2, S3 and S4 are not tiered: they apply to every repository in the same way.
+S2, S3 and S4 are not tiered: they apply to every repository in the same way. S5 applies only to repositories our team owns (tiers 1 and 2) and is Not applicable in tier 3.
 
 A recommended check shows **Pass** when met and a neutral **Recommended** result when it is not. Recommended results never make a repository Non-compliant or Not verified, and they are not counted in **Standards met**. Their fix instructions remain in View report, and Copy results & fixes lists them under **Recommended improvements**. The Compliance view has a **Tier** filter that works together with search, domain, contributor, status and My Repos. Downloads include a Tier column.
 
@@ -277,6 +278,7 @@ Failed requirements include **Fix instructions** with the candidate file, steps 
 | Dependabot for GitHub Actions | Whether Dependabot configuration contains the github-actions ecosystem. | Required where GitHub workflow files exist; not applicable to Azure-only configuration. Preserve other dependency ecosystems. |
 | Minimum supported Ansible Core | The requires_ansible declaration from meta/runtime.yml and whether its full stable-version range meets the current floor. | Declare a range that excludes stable Core versions below **2.16**, for example >=2.16.0. Applies to all collections in every tier. |
 | Shared workflow commit pins | Every inspected collections-standards caller's ref and whether complete discovery confirms full-SHA pins. | Every central caller must use a full 40-character SHA in every tier, including optional callers in tier 3 and mixed CI. Azure jobs themselves need no GitHub pins. No central callers in an inspected Azure/mixed or tier 3 repository means not applicable; incomplete discovery remains unverified. |
+| Team in CODEOWNERS | The CODEOWNERS file GitHub uses (the first of `.github/CODEOWNERS`, `CODEOWNERS`, `docs/CODEOWNERS`) and its matching default rule. | A line matching `^\*\s+.*@ansible-collections/eco-ansible-content(\s.*)?$`, for example `* @ansible-collections/eco-ansible-content`. The short `@eco-ansible-content` form and longer names such as `@ansible-collections/eco-ansible-content-bots` do not count. A missing file or rule fails; an unreadable file remains Not verified. Required in tiers 1 and 2; not applicable in tier 3. |
 
 **Results:** green **Compliant** means all required checks are met; red **Non-compliant** means there are confirmed gaps. **Not verified** identifies incomplete/dynamic evidence or a required central workflow that is not reusable. A report can include both confirmed gaps and unverified requirements. Checks that a tier does not require show **Not applicable**; unmet tier 3 recommendations show **Recommended**.
 

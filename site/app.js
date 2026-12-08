@@ -295,6 +295,7 @@ function complianceRequirement(check, report) {
     "Dependabot for GitHub Actions": "Configure Dependabot updates for github-actions.",
     "Minimum supported Ansible Core": `Declare requires_ansible in meta/runtime.yml with no stable versions below Core ${report?.minimum_core_version || "2.16"}.`,
     "Shared workflow commit pins": "Pin every collections-standards jobs.<job>.uses call to a full 40-character commit SHA.",
+    "Team in CODEOWNERS": "Name @ansible-collections/eco-ansible-content in the default * rule of CODEOWNERS. Applies to team-owned repositories.",
   };
   return requirements[check.title] || "";
 }
@@ -561,7 +562,7 @@ function render() {
   byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "Issue triage" : isOwners ? "Owners" : "Repository overview";
   const minimumCore = view.snapshot?.repositories.find(repo => repo.compliance?.minimum_core_version)?.compliance.minimum_core_version || "2.16";
   byId("minimum-core-floor").textContent = minimumCore;
-  byId("view-description").textContent = isCompliance ? `Team standards S1–S4, checked in each CI provider, with declared Core support >= ${minimumCore}. S1 shared-workflow requirements depend on each repository's tier.` : isIssues ? "Open issues under 30 days old with no assignee, and either no labels or a needs-triage label. Contributor filters apply to each issue’s collection." : isOwners ? "Leader and backup assignments maintained in the dashboard configuration. Owner cards select the Contributor filter." : "Ansible Core support and CI coverage reflect the current default branch.";
+  byId("view-description").textContent = isCompliance ? `Team standards S1–S5, checked in each CI provider, with declared Core support >= ${minimumCore}. S1 shared-workflow requirements depend on each repository's tier; S5 CODEOWNERS applies to team-owned repositories.` : isIssues ? "Open issues under 30 days old with no assignee, and either no labels or a needs-triage label. Contributor filters apply to each issue’s collection." : isOwners ? "Leader and backup assignments maintained in the dashboard configuration. Owner cards select the Contributor filter." : "Ansible Core support and CI coverage reflect the current default branch.";
   byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : isIssues ? "Open issue and pull request totals, and the issues each collection still needs to triage." : isOwners ? "Leader and backup assignments for the team’s repositories." : "Health, compatibility, and issues needing triage across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;

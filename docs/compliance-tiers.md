@@ -40,7 +40,7 @@ Totals: **9 Tier 1, 13 Tier 2, 4 Tier 3**, and one compliance exclusion. All 27 
 
 ## Evaluation status
 
-Only the S1 shared-workflow standard is tiered. Tier 1 requires five direct central GitHub callers. Tier 2 requires direct certification, changelog and docs-lint callers and exempts units/Core coverage and SonarCloud. Tier 3 accepts recognized certification implementations (the shared caller, the partner certification checker, or Azure import validation) and recognized unit-test implementations; changelog, docs lint and SonarCloud are recommendations, and the shared unit-version matrix does not apply. Recommendations never block the verdict. S2 integration testing, S3 GitHub Actions Dependabot and S4 declared Core support remain required for every tier.
+Only the S1 shared-workflow standard is tiered. Tier 1 requires five direct central GitHub callers. Tier 2 requires direct certification, changelog and docs-lint callers and exempts units/Core coverage and SonarCloud. Tier 3 accepts recognized certification implementations (the shared caller, the partner certification checker, or Azure import validation) and recognized unit-test implementations; changelog, docs lint and SonarCloud are recommendations, and the shared unit-version matrix does not apply. Recommendations never block the verdict. S2 integration testing, S3 GitHub Actions Dependabot and S4 declared Core support remain required for every tier. S5 (the team's GitHub group in the default `*` CODEOWNERS rule) is required for team-owned repositories in tiers 1 and 2 and not applicable in tier 3.
 
 Full-SHA pinning remains required for any configured central callers; it is not applicable when Tier 3 uses no central workflows.
 

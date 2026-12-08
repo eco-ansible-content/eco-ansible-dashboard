@@ -53,9 +53,14 @@ class RemediationTests(unittest.TestCase):
         self.assertTrue(any("preserve other ecosystems" in step for step in plan["steps"]))
         self.assertIn(f"collections-standards/blob/{LATEST_SHA}/.github/dependabot.yml", plan["references"][0]["url"])
 
+    def test_codeowners_fix_uses_the_fully_qualified_team(self):
+        plan = self.plan("codeowners")
+        self.assertEqual(plan["example"]["content"], "* @ansible-collections/eco-ansible-content\n")
+        self.assertIn("first one it finds", " ".join(plan["steps"]))
+
     def test_all_remediation_guidance_links_only_to_central_standards(self):
         prefix = f'https://github.com/eco-ansible-content/collections-standards/blob/{LATEST_SHA}/'
-        for kind in ('certification', 'unit_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'dependabot', 'integration_tests', 'minimum_core_version', 'workflow_pins'):
+        for kind in ('certification', 'unit_tests', 'unit_core_versions', 'changelog', 'docs_lint', 'sonarcloud', 'dependabot', 'integration_tests', 'minimum_core_version', 'workflow_pins', 'codeowners'):
             for status in ('fail', 'unknown'):
                 plan = self.plan(kind, status=status)
                 self.assertTrue(plan['references'])
