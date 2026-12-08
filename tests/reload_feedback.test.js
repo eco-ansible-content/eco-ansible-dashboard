@@ -29,7 +29,7 @@ async function dashboard(snapshot, {storedLayout, storedPerson, storageBlocked =
     });
     return elements.get(id);
   };
-  const viewButtons = ["repositories", "issues", "compliance"].map(mode => {
+  const viewButtons = ["repositories", "issues", "compliance", "owners"].map(mode => {
     const button = element(mode + "-tab");
     button.dataset = {view: mode};
     return button;
@@ -779,14 +779,127 @@ test("contributor filter includes leaders and backups across repositories compli
 
 test("free text search recognizes contributor names and logins in every view", async () => {
   const app = await dashboard(contributorSnapshot());
-  for (const query of ['RON GERSHBURG', 'ronger4']) for (const mode of ['repositories', 'compliance', 'issues']) {
+  for (const query of ['RON GERSHBURG', 'ronger4']) for (const mode of ['repositories', 'compliance', 'issues', 'owners']) {
     app.element('search').value = query;
     app.context.mode = mode;
     vm.runInContext('setView(mode)', app.context);
-    const target = mode === 'repositories' ? 'repo-list' : mode === 'compliance' ? 'compliance-list' : 'issue-list';
+    const target = mode === 'repositories' ? 'repo-list' : mode === 'compliance' ? 'compliance-list' : mode === 'issues' ? 'issue-list' : 'owners-list';
     assert.match(app.element(target).innerHTML, /example\/beta/);
     assert.doesNotMatch(app.element(target).innerHTML, /example\/alpha/);
   }
+});
+
+test("owners view consolidates leaders and backups with per-person load", async () => {
+  const app = await dashboard(contributorSnapshot());
+  vm.runInContext('setView("owners")', app.context);
+  assert.equal(app.element('owners-list').hidden, false);
+  assert.equal(app.element('repo-list').hidden, true);
+  assert.equal(app.element('owners-overview').hidden, false);
+  assert.equal(app.element('team-overview').hidden, true);
+  assert.equal(app.element('status-control').hidden, true);
+  assert.equal(app.element('sort-control').hidden, true);
+  assert.equal(app.element('layout-toggle').hidden, true);
+  assert.equal(app.element('page-title').textContent, 'Owners');
+  assert.equal(app.element('owners-count').textContent, '3');
+  assert.equal(app.element('owners-total').textContent, 3);
+  assert.equal(app.element('owners-people').textContent, '3');
+  assert.equal(app.element('owners-covered').textContent, '2');
+  assert.equal(app.element('shown-count').textContent, 'Showing 3 of 3 repositories');
+  const markup = app.element('owners-list').innerHTML;
+  assert.match(markup, /By owner/);
+  assert.match(markup, /data-owner-login="p3ck"/);
+  assert.match(markup, /Leads 1 · Backs up 1/);
+  assert.match(markup, /Backs up 1/);
+  assert.match(markup, /Ron Gershburg/);
+  assert.match(markup, /Hen Yaish/);
+  assert.match(markup, /example\/alpha/);
+  assert.match(markup, /No owner assigned/);
+  assert.match(markup, /Not assigned/);
+  assert.match(markup, /Leader and backup assigned/);
+  assert.doesNotMatch(markup, /Collect a new snapshot/);
+});
+
+test("owner cards toggle the contributor filter and stay in sync with it", async () => {
+  const app = await dashboard(contributorSnapshot());
+  vm.runInContext('setView("owners")', app.context);
+  const replacement = {dataset: {ownerLogin: 'p3ck'}, focus() { this.focused = true; }};
+  app.element('owners-list').querySelectorAll = () => [replacement];
+  const click = login => app.element('owners-list').listeners.get('click')({target: {closest: selector => selector === '[data-owner-login]' ? {dataset: {ownerLogin: login}} : null}});
+  click('p3ck');
+  assert.equal(replacement.focused, true);
+  assert.equal(app.element('contributor').value, 'p3ck');
+  assert.equal(app.element('shown-count').textContent, 'Showing 2 of 3 repositories');
+  assert.doesNotMatch(app.element('owners-list').innerHTML, /example\/unassigned/);
+  assert.match(app.element('owners-list').innerHTML, /data-owner-login="p3ck" aria-pressed="true"/);
+  click('p3ck');
+  assert.equal(app.element('contributor').value, '');
+  assert.equal(app.element('shown-count').textContent, 'Showing 3 of 3 repositories');
+  assert.match(app.element('owners-list').innerHTML, /data-owner-login="p3ck" aria-pressed="false"/);
+  app.element('domain').value = 'Windows';
+  vm.runInContext('render()', app.context);
+  assert.equal(app.element('shown-count').textContent, 'Showing 1 of 3 repositories');
+  app.element('search').value = 'nothing matches';
+  vm.runInContext('render()', app.context);
+  assert.match(app.element('owners-list').innerHTML, /By owner/);
+  assert.match(app.element('owners-list').innerHTML, /No matching repositories/);
+});
+
+test("owners downloads include every repository with explicit unassigned values", async () => {
+  const data = contributorSnapshot();
+  data.generated_at = '2026-11-29T08:00:00Z';
+  const app = await dashboard(data);
+  app.element('search').value = 'no matches';
+  const report = vm.runInContext('teamOwnersReport(view.snapshot, "md")', app.context);
+  assert.equal(report.filename, 'eco-ansible-owners-2026-11-29.md');
+  assert.match(report.content, /# Ownership assignments/);
+  assert.match(report.content, /3 repositories · Snapshot: 2026-11-29T08:00:00.000Z/);
+  assert.match(report.content, /\| Repository \| Domain \| Leader \| Backup \|/);
+  assert.match(report.content, /\| example\/alpha \| Windows \| Bill Peck \(@p3ck\) \| Hen Yaish \(@Yaish25491\) \|/);
+  assert.match(report.content, /\| example\/unassigned \| Cloud \| Not assigned \| Not assigned \|/);
+  const csv = vm.runInContext('teamOwnersReport(view.snapshot, "csv")', app.context);
+  assert.ok(csv.content.startsWith('\uFEFF"Repository","Domain","Leader","Backup"\r\n'));
+  assert.ok(csv.content.includes('"example/beta","Cloud","Ron Gershburg (@ronger4)","Bill Peck (@p3ck)"'));
+  assert.equal(csv.filename, 'eco-ansible-owners-2026-11-29.csv');
+});
+
+test("owner rows escape repository and contributor metadata", async () => {
+  const app = await dashboard(snapshot());
+  app.context.ownerRepo = {name: '<script>alert(1)</script>', full_name: 'example/<b>repo</b>', url: 'https://github.com/example/repo', group: 'Cloud',
+    main_contributors: {status: 'assigned', people: [{login: 'evil<', name: 'Bad <img src=x>', role: 'leader', url: 'https://github.com/evil'}]}};
+  const markup = vm.runInContext('ownerRow(ownerRepo)', app.context);
+  assert.doesNotMatch(markup, /<script>|<img src=x>|evil<|<b>repo<\/b>/);
+  assert.match(markup, /&lt;script&gt;/);
+  assert.match(markup, /Bad &lt;img src=x&gt;/);
+  assert.match(markup, /@evil&lt;/);
+  assert.match(markup, /No backup assigned/);
+  app.context.ownerRepo.main_contributors = {status: 'unavailable', people: []};
+  assert.match(vm.runInContext('ownerRow(ownerRepo)', app.context), /Not in this snapshot/);
+  assert.match(vm.runInContext('ownerRow(ownerRepo)', app.context), /Unavailable/);
+  assert.doesNotMatch(vm.runInContext('ownerRow(ownerRepo)', app.context), /Not assigned/);
+  assert.equal(vm.runInContext('ownerReportName(ownerRepo, "leader")', app.context), 'Unavailable');
+});
+
+test("owners view explains missing assignments without an empty roster", async () => {
+  const data = snapshot();
+  data.repositories = [{name: 'legacy', full_name: 'example/legacy', url: 'https://github.com/example/legacy'}];
+  const app = await dashboard(data);
+  vm.runInContext('setView("owners")', app.context);
+  assert.equal(app.element('owners-count').textContent, '—');
+  assert.equal(app.element('owners-covered').textContent, '—');
+  assert.match(app.element('owners-list').innerHTML, /Owner assignments are not available yet/);
+  assert.equal(app.element('download-owners-markdown').disabled, false);
+  const report = vm.runInContext('teamOwnersReport(view.snapshot, "md")', app.context);
+  assert.match(report.content, /\| example\/legacy \| Ungrouped \| Unavailable \| Unavailable \|/);
+});
+
+test("owners summaries distinguish partially unavailable assignments", async () => {
+  const data = contributorSnapshot();
+  data.repositories[2].main_contributors = {status: 'unavailable', people: []};
+  const app = await dashboard(data);
+  vm.runInContext('setView("owners")', app.context);
+  assert.equal(app.element('owners-count').textContent, '3+');
+  assert.equal(app.element('owners-covered').textContent, '2+');
+  assert.match(app.element('owners-list').innerHTML, /Not in this snapshot/);
 });
 
 test("contributor reload preserves selections and drops identities absent from the new snapshot", async () => {

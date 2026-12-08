@@ -1,6 +1,6 @@
 # ECO Ansible dashboard
 
-A public GitHub Pages dashboard for selected Ansible collection repositories. It shows default-branch GitHub Actions results, declared Ansible Core support and CI test coverage, the latest stable GitHub release, open issue and pull request totals, and recent issues awaiting triage. Domain grouping and filtering, search, status filters, sorting, and expandable workflow details work entirely in the browser.
+A public GitHub Pages dashboard for selected Ansible collection repositories. It shows default-branch GitHub Actions results, declared Ansible Core support and CI test coverage, the latest stable GitHub release, open issue and pull request totals, recent issues awaiting triage, and team ownership assignments. Domain grouping and filtering, search, status filters, sorting, and expandable workflow details work entirely in the browser.
 
 ```text
 Public repositories → scheduled collector → status.json → GitHub Pages
@@ -85,7 +85,7 @@ The Cisco group shows `CiscoDevNet/intersight-ansible` as `cisco.intersight`.
 
 ### Main Contributors
 
-The **Contributor** filter selects collections whose assigned leader or backup matches the selected person. It combines with search, domain and status filters in Repositories, Needs triage and Compliance; in Needs triage it selects the collection's assigned contributors, rather than the issue author. Free-text search also matches display names and GitHub logins. Repository details show **Main Contributors** with both roles and profile links (under Activity in the floating/in-tile detail views).
+The **Contributor** filter selects collections whose assigned leader or backup matches the selected person. It combines with search, domain and status filters in Repositories, Needs triage, Compliance and Owners; in Needs triage it selects the collection's assigned contributors, rather than the issue author. Free-text search also matches display names and GitHub logins. Repository details show **Main Contributors** with both roles and profile links (under Activity in the floating/in-tile detail views), and the **Owners** view consolidates the same roster at the top level.
 
 `contributors_file` loads `config/contributors.json` relative to the repository configuration. That file contains the team's explicit leader/backup assignments and six identities verified against linked public collection commits:
 
@@ -98,13 +98,21 @@ The **Contributor** filter selects collections whose assigned leader or backup m
 | Ron Gershburg | [ronger4](https://github.com/ronger4) |
 | Shahar Golshani | [shahargolshani](https://github.com/shahargolshani) |
 
-Contributor records cover all 27 monitored repositories. WSL uses Mike Morency as leader and has no backup. Validated content uses the assignments for its corresponding domains. MariaDB uses the MySQL assignment, as confirmed by the team. IIS uses Hen Yaish as leader and has no backup. Cisco Intersight uses `ronger4` as leader and `shahargolshani` as backup.
+Contributor records cover all 27 monitored repositories. WSL uses Mike Morency as leader and has no backup. Validated content uses the assignments for its corresponding domains. MariaDB uses the MySQL assignment, as confirmed by the team. IIS uses Hen Yaish as leader and has no backup. Cisco Intersight uses `ronger4` as leader and `shahargolshani` as backup. The MySQL and MariaDB backup is Mike Morency, confirmed when the team ownership spreadsheet was reviewed on 2026-12-07.
 
 Keep `null` for an unassigned role. Do not use historical commit rankings to replace the team's assignments. **Unassigned** is available when a collection has neither role assigned.
 
 Older snapshots without contributor data show that the data is unavailable. Each collected snapshot includes names and roles. Scheduled collection does not need access to a live spreadsheet or extra GitHub API requests. Review these assignments when responsibilities change. The assignments do not update automatically from the original spreadsheet.
 
-**My Repos / All Repos** is a toggle beside the layout and theme controls in the header of Repositories and Compliance. The label shows the current personal-filter state: My Repos when active, All Repos otherwise. The saved name is available in its tooltip. On first use, choose your name and select **Remember & filter**. The browser stores your GitHub login under `eco-person`; later clicks toggle the matching leader/backup filter without asking again. **Change name** updates the saved identity. Domain, search and status filters are preserved, as is the active contributor selection when switching views. Selecting another contributor turns the shortcut off. A new page load remembers the name but starts with all contributors; Reload data within the page preserves the current filter. In Needs triage the shortcut is hidden, while the shared Contributor filter remains available. No GitHub cookies, authentication, tokens or server-side identity storage are involved. If browser storage is blocked, the choice works for the current visit and the page explains that it cannot persist it. Removed or unavailable identities never silently filter the page.
+**My Repos / All Repos** is a toggle beside the layout and theme controls in the header of Repositories, Compliance and Owners. The label shows the current personal-filter state: My Repos when active, All Repos otherwise. The saved name is available in its tooltip. On first use, choose your name and select **Remember & filter**. The browser stores your GitHub login under `eco-person`; later clicks toggle the matching leader/backup filter without asking again. **Change name** updates the saved identity. Domain, search and status filters are preserved, as is the active contributor selection when switching views. Selecting another contributor turns the shortcut off. A new page load remembers the name but starts with all contributors; Reload data within the page preserves the current filter. In Needs triage the shortcut is hidden, while the shared Contributor filter remains available. No GitHub cookies, authentication, tokens or server-side identity storage are involved. If browser storage is blocked, the choice works for the current visit and the page explains that it cannot persist it. Removed or unavailable identities never silently filter the page.
+
+### Owners view
+
+The **Owners** tab consolidates the leader and backup roster that was previously maintained in a separate team spreadsheet; `config/contributors.json` is the source of truth, and the spreadsheet is not read at runtime. Rows keep the dashboard's domain grouping and list each repository's leader and backup with GitHub profile links, plus a coverage note that makes missing roles explicit. Owner cards above the rows summarize each person's leader and backup load across the whole team; selecting a card applies the Contributor filter to that person, and selecting it again clears it. Incomplete assignment data is marked with a plus sign in summary counts.
+
+Search, domain and contributor filters combine as in the other views, and the view keeps its list layout. Summary counts and owner cards cover the whole team. **Download owners**, beside the ownership totals, exports the complete roster — including Not assigned values — as Markdown or CSV, regardless of active filters.
+
+Update `config/contributors.json` when responsibilities change, and the Owners view reflects it after the next collection. Use `?view=owners` to link directly to this view.
 
 Archived repositories are excluded by default; forks are included because a team's collection may be a fork. Private and internal repositories are never published, even when the collector's token can access them. An explicitly selected non-public repository makes collection fail.
 
@@ -173,7 +181,7 @@ A warning appears after the snapshot is older than three expected refresh interv
 node --check site/app.js
 ```
 
-Tests cover domain selection across organizations, domain validation, display labels, CI aggregation, current-commit matching, reruns, workflow selection, API pagination, private-data exclusion, and incomplete metrics.
+Tests cover domain selection across organizations, domain validation, display labels, CI aggregation, current-commit matching, reruns, workflow selection, API pagination, private-data exclusion, incomplete metrics, and the Owners view's roster rendering and exports.
 
 References: [GitHub Pages custom workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages), [workflow triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), [workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository).
 
@@ -202,7 +210,7 @@ Reference guidance: [font family](https://ux.redhat.com/foundations/typography/f
 
 ### Repository layouts
 
-Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. Repositories and Compliance share the same saved layout: changing it in either view updates both. Compliance tiles retain each domain, compliance badge, standards met, missing or unverified requirements, and View report. Needs triage keeps its list layout.
+Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. Repositories and Compliance share the same saved layout: changing it in either view updates both. Compliance tiles retain each domain, compliance badge, standards met, missing or unverified requirements, and View report. Needs triage and Owners keep their list layout.
 
 In Tiles, choose Floating window or In-tile panel for repository details. Both use a viewport-bounded 3:4 frame, Actions/Core/Activity tabs, and internal scrolling. Direct links can select a presentation with `?details=floating` or `?details=inline`.
 

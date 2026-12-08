@@ -224,7 +224,7 @@ The view switcher is a navigation region containing native pressed-state buttons
 
 ### Cards / Containers
 
-The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout. Compliance shares the same saved List/Tiles setting and responsive domain grid. Its tiles use neutral one-pixel borders, the existing green/red/unknown badges, standards met and missing/unverified labels, and a bottom-aligned View report action. Needs triage remains a list, grouped under raised per-repository headings.
+The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout. Compliance shares the same saved List/Tiles setting and responsive domain grid. Its tiles use neutral one-pixel borders, the existing green/red/unknown badges, standards met and missing/unverified labels, and a bottom-aligned View report action. Needs triage remains a list, grouped under raised per-repository headings. Owners remains a list.
 
 ### Chips / Labels
 
@@ -240,7 +240,9 @@ Native disclosure summaries use blue text and an underline on hover; expansion r
 
 Main Contributors appears within the Activity section of repository details. Two compact definition-list rows identify Leader and Backup, with blue profile-name links, secondary GitHub logins, and explicit Not assigned values. The contributor selector uses the existing native select treatment and filters by either role across all dashboard views. Avoid avatars or extra badges; the names and roles carry the information.
 
-My Repos / All Repos is a compact header toggle beside the layout and theme controls in Repositories and Compliance. The label shows the current personal-filter state, with aria-pressed exposing it. It uses the masthead neutral button style; the active state uses the masthead light blue text/border and raised dark surface in both themes. A saved name appears in the tooltip, with a secondary Change name action. The inline chooser uses a labeled native select and explicit Remember & filter / Cancel actions, wraps on phones and closes with Escape. Do not introduce an authentication modal or a separate visual identity for this browser preference.
+The Owners view presents the same consolidated roster at the top level: a “By owner” card rollup followed by domain-grouped rows with leader, backup, and coverage. Owner cards use the neutral surface, a one-pixel subtle border, and the default radius; the interactive accent outline marks the selected contributor, and a click applies or clears the Contributor filter. Rows use the compliance list's grid and one-pixel rules, with secondary mobile labels below the wide breakpoint and the success color reserved for the “Leader and backup assigned” coverage note.
+
+My Repos / All Repos is a compact header toggle beside the layout and theme controls in Repositories, Compliance and Owners. The label shows the current personal-filter state, with aria-pressed exposing it. It uses the masthead neutral button style; the active state uses the masthead light blue text/border and raised dark surface in both themes. A saved name appears in the tooltip, with a secondary Change name action. The inline chooser uses a labeled native select and explicit Remember & filter / Cancel actions, wraps on phones and closes with Escape. Do not introduce an authentication modal or a separate visual identity for this browser preference.
 
 ## Do's and Don'ts
 
@@ -260,7 +262,7 @@ My Repos / All Repos is a compact header toggle beside the layout and theme cont
 
 ### Optional repository tile layout
 
-A native layout toggle sits next to the theme button. Its icon and visible List/Tiles label name the next layout, and its accessible name makes that action explicit. The chosen layout persists in `eco-layout`; a new visitor starts in List. The toggle applies to repository browsing and is hidden in the Needs triage view.
+A native layout toggle sits next to the theme button. Its icon and visible List/Tiles label name the next layout, and its accessible name makes that action explicit. The chosen layout persists in `eco-layout`; a new visitor starts in List. The toggle applies to repository browsing and is hidden in the Needs triage and Owners views.
 
 Tiles use all available window width, with category groups kept in the original reading order. Each category has an auto-fill grid with a 340px target minimum that can shrink to the available width. Empty grid tracks prevent a single result from stretching across an ultrawide monitor. Cards retain Actions, Core support and coverage, needs-triage/total issues, PRs, releases, and source disclosures. Card-level selectors override the list's viewport rules so field labels remain visible at every card width. The details display selector offers a 3:4 floating dialog and a 3:4 in-tile replacement, with section tabs and internal scrolling. Only explicit links and disclosures are interactive; the whole card is not clickable.
 

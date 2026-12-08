@@ -45,6 +45,12 @@ class ContributorTests(unittest.TestCase):
         for left, right in pairs:
             self.assertEqual(collection_contributors(left, self.config)["people"], collection_contributors(right, self.config)["people"])
 
+    def test_mysql_and_mariadb_have_mike_as_backup(self):
+        for slug in ("ansible-collections/ansible.mysql", "ansible-collections/ansible.mariadb"):
+            people = collection_contributors(slug, self.config)["people"]
+            self.assertEqual([(person["role"], person["login"]) for person in people],
+                             [("leader", "ronger4"), ("backup", "mikemorency")])
+
     def test_old_or_unmapped_config_remains_unavailable(self):
         report = collection_contributors("example/unmapped", {})
         self.assertEqual(report["status"], "unavailable")

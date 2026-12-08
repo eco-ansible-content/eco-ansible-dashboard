@@ -136,6 +136,61 @@ function mainContributors(repo) {
   }).join("");
   return `<div class="main-contributors"><h3>Main Contributors</h3><dl>${rows}</dl></div>`;
 }
+function ownerPerson(repo, role) {
+  return contributorPeople(repo).find(person => person.role === role);
+}
+function ownerCell(repo, role) {
+  if (!repo.main_contributors || repo.main_contributors.status === "unavailable") return '<span class="no-value">Unavailable</span>';
+  const person = ownerPerson(repo, role);
+  return person ? `<div>${link(person.url, person.name, "owner-name")}</div><span class="cell-note">@${escape(person.login)}</span>` : '<span class="no-value">Not assigned</span>';
+}
+function ownerCoverage(repo) {
+  const report = repo.main_contributors;
+  if (!report || report.status === "unavailable") return '<span class="no-value">Not in this snapshot</span>';
+  const missing = ["leader", "backup"].filter(role => !ownerPerson(repo, role));
+  if (!missing.length) return '<span class="owner-covered">Leader and backup assigned</span>';
+  if (missing.length === 2) return '<span class="no-value">No owner assigned</span>';
+  return `<span class="no-value">No ${missing[0]} assigned</span>`;
+}
+function ownerRow(repo) {
+  return `<article class="owner-row"><div class="owner-identity"><h3 class="repo-title">${link(repo.url, repo.display_name || repo.name, "repo-name")}</h3><div class="repo-owner">${escape(repo.full_name.split("/")[0])}</div></div><div class="owner-person"><span class="owners-mobile-label">Leader</span>${ownerCell(repo, "leader")}</div><div class="owner-person"><span class="owners-mobile-label">Backup</span>${ownerCell(repo, "backup")}</div><div class="owner-coverage"><span class="owners-mobile-label">Coverage</span>${ownerCoverage(repo)}</div></article>`;
+}
+function ownerLoad(repos) {
+  const people = new Map();
+  for (const repo of repos) for (const person of contributorPeople(repo)) {
+    const entry = people.get(person.login.toLowerCase()) || {login: person.login, name: person.name, url: person.url, leader: 0, backup: 0};
+    entry[person.role === "leader" ? "leader" : "backup"] += 1;
+    people.set(person.login.toLowerCase(), entry);
+  }
+  return [...people.values()].sort((a, b) => b.leader - a.leader || b.backup - a.backup || a.name.localeCompare(b.name));
+}
+function ownerPeopleSection(repos) {
+  const people = ownerLoad(repos);
+  if (!people.length) return "";
+  const selected = byId("contributor").value;
+  const cards = people.map(person => {
+    const load = [person.leader ? `Leads ${person.leader}` : "", person.backup ? `Backs up ${person.backup}` : ""].filter(Boolean).join(" · ");
+    return `<button type="button" class="owner-person-card" data-owner-login="${escape(person.login.toLowerCase())}" aria-pressed="${selected === person.login.toLowerCase()}" title="Show repositories where ${escape(person.name)} is leader or backup"><strong>${escape(person.name)}</strong><span class="cell-note">@${escape(person.login)}</span><span class="owner-person-load">${load || "No assignments"}</span></button>`;
+  }).join("");
+  return `<section class="owner-people" aria-label="Owners across the team"><div class="domain-heading"><h2>By owner</h2><span>${people.length} ${people.length === 1 ? "person" : "people"}</span></div><div class="owner-people-grid">${cards}</div></section>`;
+}
+function renderOwners(all, query, domain) {
+  const rows = all.filter(repo => (!domain || repo.group === domain)
+    && matchesContributor(repo)
+    && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description || ""} ${contributorSearchText(repo)}`.toLowerCase().includes(query));
+  rows.sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const headings = '<div class="owners-columns" aria-hidden="true"><span>Repository</span><span>Leader</span><span>Backup</span><span>Coverage</span></div>';
+  const groups = [...new Set([...(view.snapshot.groups || []), ...rows.map(repo => repo.group || "Ungrouped")])];
+  const grouped = groups.map(group => {
+    const members = rows.filter(repo => (repo.group || "Ungrouped") === group);
+    return members.length ? `<section class="domain-group" aria-label="${escape(group)} ownership"><div class="domain-heading"><h2>${escape(group)}</h2><span>${members.length} ${members.length === 1 ? "repository" : "repositories"}</span></div><div class="repo-grid owners-grid">${members.map(ownerRow).join("")}</div></section>` : "";
+  }).join("");
+  const loaded = all.some(repo => repo.main_contributors && repo.main_contributors.status !== "unavailable");
+  byId("owners-list").innerHTML = !all.length ? empty("No repositories available", "Add repositories to the dashboard configuration and collect a new snapshot.")
+    : !loaded ? empty("Owner assignments are not available yet", "Reload data after the next successful collection. Assignments are maintained in the dashboard configuration.")
+    : ownerPeopleSection(all) + (rows.length ? headings + grouped : empty("No matching repositories", "Try another search, domain, or contributor filter."));
+  byId("shown-count").textContent = `Showing ${rows.length} of ${all.length} repositories`;
+}
 function repoRow(repo) {
   const ci = repo.ci || {state: "unknown", workflows: []}, core = repo.compatibility || {};
   const sha = repo.commit?.sha?.slice(0, 7) || "";
@@ -258,6 +313,19 @@ function complianceFixInstructions(check) {
   const steps = items => `<ol>${(items || []).map(step => `<li>${escape(step)}</li>`).join("")}</ol>`;
   return `<details class="compliance-fix-instructions"><summary>Fix instructions</summary>${plan.file ? `<p><strong>File:</strong> <code>${escape(plan.file)}</code></p>` : ""}${steps(plan.steps)}${plan.example ? `<pre><code>${escape(plan.example.content)}</code></pre>` : ""}${plan.verification?.length ? `<h4>Verify the change</h4>${steps(plan.verification)}` : ""}<div class="sources">${(plan.references || []).map(source => link(source.url, source.label)).join("")}</div></details>`;
 }
+function reportContent(rows, format, headerLines = []) {
+  if (format === "csv") {
+    const cell = value => {
+      let text = String(value ?? "");
+      if (/^[\s\uFEFF]*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    return "\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
+  }
+  const cell = value => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r\n?|\n/g, "<br>");
+  const table = row => "| " + row.map(cell).join(" | ") + " |";
+  return [...headerLines, table(rows[0]), table(rows[0].map(() => "---")), ...rows.slice(1).map(table), ""].join("\n");
+}
 function teamComplianceReport(snapshot, format) {
   if (!["md", "csv"].includes(format)) throw Error("Choose Markdown or CSV.");
   const repositories = complianceRepositories(snapshot);
@@ -271,19 +339,7 @@ function teamComplianceReport(snapshot, format) {
   ])];
   const collected = new Date(snapshot.generated_at);
   const date = Number.isNaN(collected.getTime()) ? null : collected.toISOString();
-  let content;
-  if (format === "csv") {
-    const cell = value => {
-      let text = String(value ?? "");
-      if (/^[\s\uFEFF]*[=+@-]/.test(text)) text = "'" + text;
-      return '"' + text.replace(/"/g, '""') + '"';
-    };
-    content = "\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
-  } else {
-    const cell = value => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r\n?|\n/g, "<br>");
-    const table = row => "| " + row.map(cell).join(" | ") + " |";
-    content = [`# Compliance results`, "", `${repositories.length} repositories · Snapshot: ${date || "Not available"}`, "", table(rows[0]), table(rows[0].map(() => "---")), ...rows.slice(1).map(table), ""].join("\n");
-  }
+  const content = reportContent(rows, format, [`# Compliance results`, "", `${repositories.length} repositories · Snapshot: ${date || "Not available"}`, ""]);
   return {content, filename: `eco-ansible-compliance-${(date || new Date().toISOString()).slice(0, 10)}.${format}`, type: format === "csv" ? "text/csv;charset=utf-8" : "text/markdown;charset=utf-8"};
 }
 function downloadComplianceReport(format) {
@@ -321,6 +377,61 @@ byId("report-download").addEventListener("keydown", event => {
 });
 document.addEventListener("click", event => {
   if (!byId("report-download").contains(event.target)) byId("report-download").open = false;
+});
+
+function ownerReportName(repo, role) {
+  const report = repo.main_contributors;
+  if (!report || report.status === "unavailable") return "Unavailable";
+  const person = ownerPerson(repo, role);
+  return person ? `${person.name} (@${person.login})` : "Not assigned";
+}
+function teamOwnersReport(snapshot, format) {
+  if (!["md", "csv"].includes(format)) throw Error("Choose Markdown or CSV.");
+  const repositories = snapshot?.repositories || [];
+  if (!repositories.length) throw Error("Load repository data before downloading a report.");
+  const rows = [["Repository", "Domain", "Leader", "Backup"], ...repositories.map(repo => [
+    repo.full_name || repo.name, repo.group || "Ungrouped", ownerReportName(repo, "leader"), ownerReportName(repo, "backup"),
+  ])];
+  const collected = new Date(snapshot.generated_at);
+  const date = Number.isNaN(collected.getTime()) ? null : collected.toISOString();
+  const content = reportContent(rows, format, [`# Ownership assignments`, "", `${repositories.length} repositories · Snapshot: ${date || "Not available"}`, ""]);
+  return {content, filename: `eco-ansible-owners-${(date || new Date().toISOString()).slice(0, 10)}.${format}`, type: format === "csv" ? "text/csv;charset=utf-8" : "text/markdown;charset=utf-8"};
+}
+function downloadOwnersReport(format) {
+  const feedback = byId("owners-download-feedback");
+  let url, anchor;
+  try {
+    const report = teamOwnersReport(view.snapshot, format);
+    url = URL.createObjectURL(new Blob([report.content], {type: report.type}));
+    anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = report.filename;
+    anchor.hidden = true;
+    document.body.append(anchor);
+    anchor.click();
+    const count = (view.snapshot?.repositories || []).length;
+    feedback.textContent = `Download started · ${count} ${count === 1 ? "repository" : "repositories"} · ${format === "csv" ? "CSV" : "Markdown"}`;
+  } catch (error) {
+    feedback.textContent = "Could not download the owners report. " + error.message;
+  } finally {
+    anchor?.remove();
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+    feedback.hidden = false;
+    byId("owners-download").open = false;
+    byId("owners-download-toggle").focus();
+  }
+}
+byId("download-owners-markdown").addEventListener("click", () => downloadOwnersReport("md"));
+byId("download-owners-csv").addEventListener("click", () => downloadOwnersReport("csv"));
+byId("owners-download").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    byId("owners-download").open = false;
+    byId("owners-download-toggle").focus();
+  }
+});
+document.addEventListener("click", event => {
+  if (!byId("owners-download").contains(event.target)) byId("owners-download").open = false;
 });
 
 function complianceReportMarkdown(repo) {
@@ -423,28 +534,35 @@ function updateFreshness() {
 function render() {
   updateForMe();
   updateLayout();
-  const isIssues = view.mode === "issues", isCompliance = view.mode === "compliance";
-  byId("repo-list").hidden = isIssues || isCompliance;
+  const isIssues = view.mode === "issues", isCompliance = view.mode === "compliance", isOwners = view.mode === "owners";
+  byId("repo-list").hidden = isIssues || isCompliance || isOwners;
   byId("compliance-list").hidden = !isCompliance;
-  byId("team-overview").hidden = isCompliance || isIssues;
+  byId("owners-list").hidden = !isOwners;
+  byId("team-overview").hidden = isCompliance || isIssues || isOwners;
   byId("issues-overview").hidden = !isIssues;
   byId("compliance-overview").hidden = !isCompliance;
+  byId("owners-overview").hidden = !isOwners;
   if (!isCompliance) {
     byId("report-download").open = false;
     byId("report-download-feedback").hidden = true;
   }
+  if (!isOwners) {
+    byId("owners-download").open = false;
+    byId("owners-download-feedback").hidden = true;
+  }
   for (const id of ["download-markdown", "download-csv"]) byId(id).disabled = !complianceRepositories(view.snapshot).length;
+  for (const id of ["download-owners-markdown", "download-owners-csv"]) byId(id).disabled = !(view.snapshot?.repositories || []).length;
   byId("compliance-status-control").hidden = !isCompliance;
   byId("tier-control").hidden = !isCompliance;
   byId("issue-list").hidden = !isIssues;
-  byId("status-control").hidden = isIssues || isCompliance;
-  byId("sort-control").hidden = isIssues;
+  byId("status-control").hidden = isIssues || isCompliance || isOwners;
+  byId("sort-control").hidden = isIssues || isOwners;
   document.querySelectorAll("[data-view]").forEach(button => { const selected = button.dataset.view === view.mode; button.classList.toggle("active", selected); button.setAttribute("aria-pressed", String(selected)); });
-  byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "Issue triage" : "Repository overview";
+  byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "Issue triage" : isOwners ? "Owners" : "Repository overview";
   const minimumCore = view.snapshot?.repositories.find(repo => repo.compliance?.minimum_core_version)?.compliance.minimum_core_version || "2.16";
   byId("minimum-core-floor").textContent = minimumCore;
-  byId("view-description").textContent = isCompliance ? `Team standards S1–S4, checked in each CI provider, with declared Core support >= ${minimumCore}. S1 shared-workflow requirements depend on each repository's tier.` : isIssues ? "Open issues under 30 days old with no assignee, and either no labels or a needs-triage label. Contributor filters apply to each issue’s collection." : "Ansible Core support and CI coverage reflect the current default branch.";
-  byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : isIssues ? "Open issue and pull request totals, and the issues each collection still needs to triage." : "Health, compatibility, and issues needing triage across the team’s content.";
+  byId("view-description").textContent = isCompliance ? `Team standards S1–S4, checked in each CI provider, with declared Core support >= ${minimumCore}. S1 shared-workflow requirements depend on each repository's tier.` : isIssues ? "Open issues under 30 days old with no assignee, and either no labels or a needs-triage label. Contributor filters apply to each issue’s collection." : isOwners ? "Leader and backup assignments maintained in the dashboard configuration. Owner cards select the Contributor filter." : "Ansible Core support and CI coverage reflect the current default branch.";
+  byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : isIssues ? "Open issue and pull request totals, and the issues each collection still needs to triage." : isOwners ? "Leader and backup assignments for the team’s repositories." : "Health, compatibility, and issues needing triage across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;
   byId("stat-total").textContent = all.length;
@@ -463,8 +581,18 @@ function render() {
   byId("compliance-passed").textContent = collections.filter(repo => complianceState(repo) === "compliant").length;
   byId("compliance-failed").textContent = collections.filter(repo => complianceState(repo) === "non_compliant").length;
   byId("compliance-unknown").textContent = collections.filter(repo => complianceState(repo) === "unknown").length;
+  const people = availableContributors();
+  const ownershipAvailable = all.some(repo => repo.main_contributors && repo.main_contributors.status !== "unavailable");
+  const incompleteOwnership = all.some(repo => !repo.main_contributors || repo.main_contributors.status === "unavailable");
+  byId("owners-count").textContent = ownershipAvailable ? `${people.size}${incompleteOwnership ? "+" : ""}` : "—";
+  byId("owners-total").textContent = all.length;
+  byId("owners-people").textContent = ownershipAvailable ? `${people.size}${incompleteOwnership ? "+" : ""}` : "—";
+  const covered = all.filter(repo => repo.main_contributors?.status === "assigned" && ownerPerson(repo, "leader") && ownerPerson(repo, "backup")).length;
+  byId("owners-covered").textContent = ownershipAvailable ? `${covered}${incompleteOwnership ? "+" : ""}` : "—";
   if (isCompliance) {
     renderCompliance(collections, query, domain);
+  } else if (isOwners) {
+    renderOwners(all, query, domain);
   } else if (isIssues) {
     const groups = all.filter(repo => (!domain || repo.group === domain) && matchesContributor(repo))
       .map(repo => {
@@ -506,7 +634,7 @@ function render() {
   updateFreshness();
 }
 function setView(mode) {
-  if (!["repositories", "issues", "compliance"].includes(mode)) return;
+  if (!["repositories", "issues", "compliance", "owners"].includes(mode)) return;
   view.mode = mode; render();
 }
 function populateFilters(snapshot) {
@@ -555,10 +683,12 @@ async function loadSnapshot(showFeedback = false) {
       : "Reload failed. No snapshot could be loaded. Try again.";
     if (view.snapshot) updateFreshness();
     else {
+      render();
       const message = empty("Repository data is unavailable", "Use Reload data after the next successful dashboard deployment. For a local preview, run the collector before starting the web server.");
       byId("repo-list").innerHTML = message;
       byId("issue-list").innerHTML = message;
       byId("compliance-list").innerHTML = message;
+      byId("owners-list").innerHTML = message;
       byId("repo-list").setAttribute("aria-busy", "false");
       byId("shown-count").textContent = "No snapshot available";
     }
@@ -705,11 +835,12 @@ byId("repository-dialog").addEventListener("click", event => {
 
 function updateLayout() {
   const tiles = view.layout === "tiles", isIssues = view.mode === "issues", isRepositories = view.mode === "repositories";
+  const listOnly = isIssues || view.mode === "owners";
   if ((!tiles || !isRepositories) && detailsTrigger) closeRepositoryDetails(false, !tiles && isRepositories);
   updateDetailsDisplay();
-  document.documentElement.dataset.layout = isIssues ? "list" : view.layout;
+  document.documentElement.dataset.layout = listOnly ? "list" : view.layout;
   const button = byId("layout-toggle");
-  button.hidden = isIssues;
+  button.hidden = listOnly;
   button.setAttribute("aria-pressed", String(tiles));
   button.setAttribute("aria-label", tiles ? "Switch to list layout" : "Switch to tile layout");
   const icon = tiles
@@ -764,10 +895,19 @@ byId("repo-list").addEventListener("click", event => {
   event.preventDefault();
   byId("search").value = anchor.dataset.repo; setView("issues");
 });
+byId("owners-list").addEventListener("click", event => {
+  const card = event.target.closest("[data-owner-login]");
+  if (!card) return;
+  const select = byId("contributor");
+  select.value = select.value === card.dataset.ownerLogin ? "" : card.dataset.ownerLogin;
+  render();
+  const replacement = [...byId("owners-list").querySelectorAll("[data-owner-login]")].find(button => button.dataset.ownerLogin === card.dataset.ownerLogin);
+  replacement?.focus();
+});
 document.querySelectorAll("[data-action-state]").forEach(cell => {
   cell.innerHTML = badge(cell.dataset.actionState);
 });
-try { if (new URL(location.href).searchParams.get("view") === "compliance") view.mode = "compliance"; } catch {}
+try { const requestedView = new URL(location.href).searchParams.get("view"); if (["compliance", "owners"].includes(requestedView)) view.mode = requestedView; } catch {}
 updateLayout();
 updateThemeButton();
 setInterval(updateFreshness, 60000);

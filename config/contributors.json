@@ -1,5 +1,5 @@
 {
-  "source": "Team leader/backup mapping supplied on 2026-12-01. MariaDB uses the MySQL assignment as confirmed by the user. Validated content follows its matching domains. WSL is led by Mike Morency with no backup, and IIS is led by Hen Yaish with no backup, as confirmed by the user on 2026-12-02. Identities verified from linked public collection commits.",
+  "source": "Team leader/backup mapping supplied on 2026-12-01. MariaDB uses the MySQL assignment as confirmed by the user. Validated content follows its matching domains. WSL is led by Mike Morency with no backup, and IIS is led by Hen Yaish with no backup, as confirmed by the user on 2026-12-02. MySQL and MariaDB backups set to Mike Morency, and IIS leader kept as Hen Yaish, when reconciling with the team ownership spreadsheet on 2026-12-07; this file is the source of truth. Identities verified from linked public collection commits.",
   "people": {
     "mikemorency": {
       "name": "Mike Morency",
@@ -109,11 +109,11 @@
     },
     "ansible-collections/ansible.mysql": {
       "leader": "ronger4",
-      "backup": null
+      "backup": "mikemorency"
     },
     "ansible-collections/ansible.mariadb": {
       "leader": "ronger4",
-      "backup": null
+      "backup": "mikemorency"
     },
     "redhat-cop/infra.windows_ops": {
       "leader": "Yaish25491",
