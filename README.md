@@ -1,6 +1,6 @@
 # ECO Ansible dashboard
 
-A public GitHub Pages dashboard for selected Ansible collection repositories. It shows default-branch GitHub Actions results, declared Ansible Core support and CI test coverage, the latest stable GitHub release, open pull requests, and new issues awaiting triage. Domain grouping and filtering, search, status filters, sorting, and expandable workflow details work entirely in the browser.
+A public GitHub Pages dashboard for selected Ansible collection repositories. It shows default-branch GitHub Actions results, declared Ansible Core support and CI test coverage, the latest stable GitHub release, open issue and pull request totals, and recent issues awaiting triage. Domain grouping and filtering, search, status filters, sorting, and expandable workflow details work entirely in the browser.
 
 ```text
 Public repositories → scheduled collector → status.json → GitHub Pages
@@ -85,7 +85,7 @@ The Cisco group shows `CiscoDevNet/intersight-ansible` as `cisco.intersight`.
 
 ### Main Contributors
 
-The **Contributor** filter selects collections whose assigned leader or backup matches the selected person. It combines with search, domain and status filters in Repositories, New issues and Compliance; in New issues it selects the collection's assigned contributors, rather than the issue author. Free-text search also matches display names and GitHub logins. Repository details show **Main Contributors** with both roles and profile links (under Activity in the floating/in-tile detail views).
+The **Contributor** filter selects collections whose assigned leader or backup matches the selected person. It combines with search, domain and status filters in Repositories, Needs triage and Compliance; in Needs triage it selects the collection's assigned contributors, rather than the issue author. Free-text search also matches display names and GitHub logins. Repository details show **Main Contributors** with both roles and profile links (under Activity in the floating/in-tile detail views).
 
 `contributors_file` loads `config/contributors.json` relative to the repository configuration. That file contains the team's explicit leader/backup assignments and six identities verified against linked public collection commits:
 
@@ -104,7 +104,7 @@ Keep `null` for an unassigned role. Do not use historical commit rankings to rep
 
 Older snapshots without contributor data show that the data is unavailable. Each collected snapshot includes names and roles. Scheduled collection does not need access to a live spreadsheet or extra GitHub API requests. Review these assignments when responsibilities change. The assignments do not update automatically from the original spreadsheet.
 
-**My Repos / All Repos** is a toggle beside the layout and theme controls in the header of Repositories and Compliance. The label shows the current personal-filter state: My Repos when active, All Repos otherwise. The saved name is available in its tooltip. On first use, choose your name and select **Remember & filter**. The browser stores your GitHub login under `eco-person`; later clicks toggle the matching leader/backup filter without asking again. **Change name** updates the saved identity. Domain, search and status filters are preserved, as is the active contributor selection when switching views. Selecting another contributor turns the shortcut off. A new page load remembers the name but starts with all contributors; Reload data within the page preserves the current filter. In New issues the shortcut is hidden, while the shared Contributor filter remains available. No GitHub cookies, authentication, tokens or server-side identity storage are involved. If browser storage is blocked, the choice works for the current visit and the page explains that it cannot persist it. Removed or unavailable identities never silently filter the page.
+**My Repos / All Repos** is a toggle beside the layout and theme controls in the header of Repositories and Compliance. The label shows the current personal-filter state: My Repos when active, All Repos otherwise. The saved name is available in its tooltip. On first use, choose your name and select **Remember & filter**. The browser stores your GitHub login under `eco-person`; later clicks toggle the matching leader/backup filter without asking again. **Change name** updates the saved identity. Domain, search and status filters are preserved, as is the active contributor selection when switching views. Selecting another contributor turns the shortcut off. A new page load remembers the name but starts with all contributors; Reload data within the page preserves the current filter. In Needs triage the shortcut is hidden, while the shared Contributor filter remains available. No GitHub cookies, authentication, tokens or server-side identity storage are involved. If browser storage is blocked, the choice works for the current visit and the page explains that it cannot persist it. Removed or unavailable identities never silently filter the page.
 
 Archived repositories are excluded by default; forks are included because a team's collection may be a fork. Private and internal repositories are never published, even when the collector's token can access them. An explicitly selected non-public repository makes collection fail.
 
@@ -179,7 +179,15 @@ References: [GitHub Pages custom workflows](https://docs.github.com/en/pages/get
 
 ## Issue triage and Core compatibility
 
-The **New issues** view includes open issues created in the past seven days, excluding pull requests. It defaults to **All new issues**, matching the tab count. Opening the New issues tab resets the triage filter to All new issues; the summary shortcut opens Needs triage. An issue is flagged when it has a configured needs-triage label, or has no assignee/comments and no configured triaged label. Each issue shows the reason, labels, repository, and creation time. This heuristic is not proof that nobody has read an issue. Configure `triage.needs_triage_labels`, `triage.triaged_labels`, and `triage.include_no_activity` in `config/repos.json`; set the last option to `false` to use explicit labels only. Search, domain, label, and triage filters work together. Summary counts cover the whole team.
+The **Needs triage** view starts with a team summary: total open issues (excluding pull requests), total open pull requests, issues needing triage, and repositories with issues to triage. Below it, issues are grouped under a heading per repository showing the domain, the assigned leader/backup, the number of flagged issues and a link to the repository's unassigned issues on GitHub. Repositories with nothing to triage are hidden.
+
+An open issue is flagged only when all of these are true:
+
+- it was created less than 30 days ago;
+- it has no assignee;
+- it has no labels, or it has one of the configured needs-triage labels.
+
+Any other label or any assignee removes an issue from the list; comments are not considered. Each issue shows the reason (**No labels** or **Needs-triage label**), its labels, comment count and age. Configure the label names with `triage.needs_triage_labels` in `config/repos.json`. Search, domain and contributor filters work together; summary totals cover the whole team. The **Needs triage** column in Repositories shows each repository's flagged count and opens this view filtered to that repository.
 
 **Supported** Core versions come only from the current default branch's `meta/runtime.yml` `requires_ansible` field. **CI tested** versions mean configured coverage from explicit Ansible Core inputs, environment variables, and matrices in test jobs in active GitHub Actions workflows, directly referenced matrix files, public reusable workflows (one level), and Azure Pipelines Ansible-stage test parameters. Comments, disabled jobs, Python matrices, and unresolved expressions are not treated as Core versions. Sources link to the inspected commit or reusable workflow ref. CI coverage is not a statement that all tests passed, and unsupported CI formats appear as **Not declared** rather than inferred coverage. This is default-branch compatibility, not release-specific compatibility.
 
@@ -194,7 +202,7 @@ Reference guidance: [font family](https://ux.redhat.com/foundations/typography/f
 
 ### Repository layouts
 
-Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. Repositories and Compliance share the same saved layout: changing it in either view updates both. Compliance tiles retain each domain, compliance badge, standards met, missing or unverified requirements, and View report. New issues keeps its list layout.
+Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. Repositories and Compliance share the same saved layout: changing it in either view updates both. Compliance tiles retain each domain, compliance badge, standards met, missing or unverified requirements, and View report. Needs triage keeps its list layout.
 
 In Tiles, choose Floating window or In-tile panel for repository details. Both use a viewport-bounded 3:4 frame, Actions/Core/Activity tabs, and internal scrolling. Direct links can select a presentation with `?details=floating` or `?details=inline`.
 

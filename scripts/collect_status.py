@@ -28,7 +28,7 @@ OWNER = re.compile(r"^[A-Za-z0-9-]+$")
 FAILURES = {"failure", "timed_out", "action_required", "startup_failure"}
 PENDING = {"queued", "in_progress", "waiting", "pending", "requested"}
 NEEDS_TRIAGE = {"needs_triage", "needs-triage", "needs triage", "untriaged", "triage-needed"}
-TRIAGED = {"triaged", "confirmed", "accepted"}
+TRIAGE_WINDOW_DAYS = 30
 
 
 class APIError(RuntimeError):
@@ -152,11 +152,9 @@ def load_config(path):
     triage = config.get("triage", {})
     if not isinstance(triage, dict):
         raise ValueError("triage must be an object")
-    for key in ("needs_triage_labels", "triaged_labels"):
-        if key in triage and (not isinstance(triage[key], list) or not all(isinstance(label, str) for label in triage[key])):
-            raise ValueError(f"triage.{key} must be a list of label names")
-    if "include_no_activity" in triage and not isinstance(triage["include_no_activity"], bool):
-        raise ValueError("triage.include_no_activity must be true or false")
+    labels = triage.get("needs_triage_labels", [])
+    if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels):
+        raise ValueError("triage.needs_triage_labels must be a list of label names")
     validate_policy(config.get("compliance", {}))
     if "contributors_file" in config:
         if (not isinstance(config["contributors_file"], str) or not config["contributors_file"]
@@ -244,37 +242,32 @@ def summarize_ci(workflows, runs, head_sha, selectors=None):
 
 
 def summarize_issues(issues, config, now=None):
+    """Flag open issues under 30 days old with no assignee and no labels or a needs-triage label."""
     now = now or datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=7)
-    rule = config.get("triage", {})
-    pending_labels = {value.casefold() for value in rule.get("needs_triage_labels", NEEDS_TRIAGE)}
-    reviewed_labels = {value.casefold() for value in rule.get("triaged_labels", TRIAGED)}
-    recent = []
+    cutoff = now - timedelta(days=TRIAGE_WINDOW_DAYS)
+    pending_labels = {value.casefold() for value in config.get("triage", {}).get("needs_triage_labels", NEEDS_TRIAGE)}
+    flagged = []
     for issue in issues:
-        if "pull_request" in issue or issue.get("state", "open") != "open":
+        if "pull_request" in issue or issue.get("state", "open") != "open" or issue.get("assignees") or issue.get("assignee"):
             continue
         try:
             created = datetime.fromisoformat(issue["created_at"].replace("Z", "+00:00"))
         except (KeyError, ValueError):
             continue
-        if created.tzinfo is None or not cutoff <= created <= now:
+        if created.tzinfo is None or not cutoff < created <= now:
             continue
         labels = [item["name"] if isinstance(item, dict) else str(item) for item in issue.get("labels", [])]
-        normalized = {label.casefold() for label in labels}
-        reason = None
-        if normalized & pending_labels:
+        if not labels:
+            reason = "No labels"
+        elif {label.casefold() for label in labels} & pending_labels:
             reason = "Needs-triage label"
-        elif rule.get("include_no_activity", True) and not (
-            normalized & reviewed_labels or issue.get("assignees") or issue.get("comments", 0)
-        ):
-            reason = "No assignee or comments"
-        recent.append({"number": issue["number"], "title": issue["title"], "url": issue["html_url"],
-                       "created_at": issue["created_at"], "labels": labels,
-                       "needs_triage": bool(reason), "triage_reason": reason,
-                       "comments": issue.get("comments", 0), "assignee_count": len(issue.get("assignees", []))})
-    recent.sort(key=lambda issue: issue["created_at"], reverse=True)
-    return {"recent": recent, "new_count": len(recent),
-            "untriaged_count": sum(issue["needs_triage"] for issue in recent), "days": 7}
+        else:
+            continue
+        flagged.append({"number": issue["number"], "title": issue["title"], "url": issue["html_url"],
+                        "created_at": issue["created_at"], "labels": labels, "reason": reason,
+                        "comments": issue.get("comments", 0)})
+    flagged.sort(key=lambda issue: issue["created_at"], reverse=True)
+    return {"needs_triage": flagged, "needs_triage_count": len(flagged), "days": TRIAGE_WINDOW_DAYS}
 
 
 def collect_repo(api, repo, config):

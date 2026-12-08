@@ -68,13 +68,7 @@
       "needs triage",
       "untriaged",
       "triage-needed"
-    ],
-    "triaged_labels": [
-      "triaged",
-      "confirmed",
-      "accepted"
-    ],
-    "include_no_activity": true
+    ]
   },
   "refresh_minutes": 30,
   "compliance": {
