@@ -2,20 +2,20 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from scripts.collect_status import APIError, GitHub, collect_repo, discover, load_config, summarize_ci
+from scripts.collect_status import APIError, GitHub, collect_integration, collect_repo, discover, load_config
 
 
-def workflow(identifier, name="Tests"):
-    return {"id": identifier, "name": name, "path": f".github/workflows/{name}.yml",
+def workflow(identifier, name="Tests", path=None):
+    return {"id": identifier, "name": name, "path": path or f".github/workflows/{name}.yml",
             "state": "active", "html_url": "https://github.com/example/collection/actions"}
 
 
-def run(identifier, conclusion="success", status="completed", sha="head", number=1, attempt=1):
-    return {"id": number, "workflow_id": identifier, "head_sha": sha, "run_number": number,
-            "run_attempt": attempt, "status": status, "conclusion": conclusion,
-            "html_url": "https://github.com/example/collection/actions/runs/1", "updated_at": "2026-01-01T00:00:00Z"}
+def run(identifier, conclusion="success", status="completed", started="2026-01-01T00:00:00Z", number=1):
+    return {"id": number, "workflow_id": identifier, "status": status, "conclusion": conclusion,
+            "run_started_at": started, "created_at": started, "html_url": f"https://github.com/example/collection/actions/runs/{number}",
+            "name": "Tests"}
 
 
 def repo(slug="example/collection", **overrides):
@@ -24,51 +24,139 @@ def repo(slug="example/collection", **overrides):
             "visibility": "public", "default_branch": "main", **overrides}
 
 
-class CITests(unittest.TestCase):
-    def test_failure_in_one_workflow_is_not_hidden_by_another_success(self):
-        result = summarize_ci([workflow(1), workflow(2, "Lint")], [run(1, "failure"), run(2)], "head")
-        self.assertEqual(result["state"], "failing")
-        self.assertEqual(len(result["workflows"]), 2)
+def integration_check(status="pass", sources=None):
+    return {"id": "integration_tests", "title": "Integration tests", "status": status,
+            "sources": sources if sources is not None else [
+                {"url": "https://github.com/example/collection/blob/abc123/.github/workflows/integration.yml",
+                 "label": "Configured integration test job", "provider": "github_actions"}]}
 
-    def test_old_commit_cannot_be_green_for_current_commit(self):
-        result = summarize_ci([workflow(1)], [run(1, sha="old-head")], "head")
-        self.assertEqual(result["state"], "unknown")
 
-    def test_missing_workflow_cannot_be_green(self):
-        result = summarize_ci([workflow(1), workflow(2, "Lint")], [run(1)], "head")
-        self.assertEqual(result["state"], "unknown")
+class IntegrationTests(unittest.TestCase):
+    def collect(self, workflows, check, runs=None):
+        api = GitHub()
+        calls = []
 
-    def test_latest_rerun_supersedes_previous_attempt(self):
-        result = summarize_ci([workflow(1)], [run(1, "failure", attempt=1), run(1, attempt=2)], "head")
-        self.assertEqual(result["state"], "passing")
+        def data(path, params=None):
+            calls.append((path, params))
+            return {"workflow_runs": runs if runs is not None else []}
+        api.data = Mock(side_effect=data)
+        result = collect_integration(api, repo(), workflows, {"checks": [check],
+                                                              "integration_modes": ["integration"]})
+        return result, calls
 
-    def test_newer_run_wins_independent_of_response_order(self):
-        result = summarize_ci([workflow(1)], [run(1, number=2), run(1, "failure", number=1)], "head")
-        self.assertEqual(result["state"], "passing")
+    def test_latest_completed_run_of_the_evidence_workflow_is_recorded(self):
+        workflows = [workflow(7, "Integration", ".github/workflows/integration.yml"), workflow(8, "Docs")]
+        check = integration_check()
+        runs = [run(7, "failure", started="2026-01-01T00:00:00Z", number=2),
+                run(7, "success", started="2026-01-02T00:00:00Z", number=3),
+                run(7, None, "in_progress", started="2026-01-03T00:00:00Z", number=4)]
+        result, calls = self.collect(workflows, check, runs)
+        self.assertTrue(result["configured"])
+        self.assertEqual(result["provider"], "github_actions")
+        self.assertEqual(result["workflows"], [".github/workflows/integration.yml"])
+        self.assertEqual(result["last_run"]["conclusion"], "success")
+        self.assertEqual(result["last_run"]["date"], "2026-01-02T00:00:00Z")
+        self.assertEqual(result["last_run"]["workflow"], "Integration")
+        self.assertEqual(result["last_run"]["url"], "https://github.com/example/collection/actions/runs/3")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("/actions/workflows/7/runs", calls[0][0])
+        self.assertEqual(calls[0][1]["branch"], "main")
+        self.assertEqual(calls[0][1]["exclude_pull_requests"], "true")
 
-    def test_running_workflow_is_not_success(self):
-        result = summarize_ci([workflow(1)], [run(1, None, "in_progress")], "head")
-        self.assertEqual(result["state"], "running")
+    def test_evidence_pointing_at_a_composite_action_falls_back_to_workflow_names(self):
+        workflows = [workflow(7, "Ansible Integration PR", ".github/workflows/ansible-integration-pr.yml"),
+                     workflow(8, "Docs")]
+        check = integration_check(sources=[
+            {"url": "https://github.com/example/collection/blob/abc123/.github/actions/run-integration/action.yml",
+             "label": "Configured integration test job", "provider": "github_actions"}])
+        result, _ = self.collect(workflows, check, [run(7, started="2026-02-01T00:00:00Z")])
+        self.assertEqual(result["workflows"], [".github/workflows/ansible-integration-pr.yml"])
+        self.assertEqual(result["last_run"]["workflow"], "Ansible Integration PR")
 
-    def test_skipped_cancelled_and_neutral_are_unknown(self):
-        for conclusion in ("skipped", "cancelled", "neutral", "stale", None):
-            with self.subTest(conclusion=conclusion):
-                result = summarize_ci([workflow(1)], [run(1, conclusion)], "head")
-                self.assertEqual(result["state"], "unknown")
+    def test_azure_only_repositories_report_unknown_execution(self):
+        check = integration_check(sources=[
+            {"url": "https://github.com/example/collection/blob/abc123/.azure-pipelines/commands/windows.sh",
+             "label": "Azure invocation resolved: ansible-test windows-integration",
+             "provider": "azure_pipelines"}])
+        result, calls = self.collect([workflow(1, "Certification")], check)
+        self.assertEqual(result["provider"], "azure_pipelines")
+        self.assertIsNone(result["last_run"])
+        self.assertEqual(calls, [])
 
-    def test_no_workflows_is_distinct_from_unknown(self):
-        self.assertEqual(summarize_ci([], [], "head")["state"], "no_ci")
+    def test_azure_and_github_evidence_is_mixed(self):
+        workflows = [workflow(7, "Integration", ".github/workflows/integration.yml")]
+        check = integration_check(sources=[
+            {"url": "https://github.com/example/collection/blob/abc123/.github/workflows/integration.yml",
+             "label": "Configured integration test job", "provider": "github_actions"},
+            {"url": "https://github.com/example/collection/blob/abc123/.azure-pipelines/commands/windows.sh",
+             "label": "Azure invocation resolved: ansible-test windows-integration",
+             "provider": "azure_pipelines"}])
+        result, _ = self.collect(workflows, check, [run(7)])
+        self.assertEqual(result["provider"], "mixed")
+        self.assertIsNotNone(result["last_run"])
 
-    def test_disabled_workflows_are_not_monitored(self):
-        disabled = {**workflow(2), "state": "disabled_manually"}
-        result = summarize_ci([workflow(1), disabled], [run(1)], "head")
-        self.assertEqual(result["state"], "passing")
+    def test_unconfigured_and_unknown_checks_never_query_runs(self):
+        for status in ("fail", "unknown"):
+            with self.subTest(status=status):
+                result, calls = self.collect([workflow(7, "Integration")], integration_check(status=status))
+                self.assertIs(result["configured"], False if status == "fail" else None)
+                self.assertEqual(calls, [])
+                self.assertIsNone(result["last_run"])
 
-    def test_explicit_selection_and_invalid_selector(self):
-        active = [workflow(1), workflow(2, "Release")]
-        runs = [run(1), run(2, "failure")]
-        self.assertEqual(summarize_ci(active, runs, "head", ["Tests"])["state"], "passing")
-        self.assertEqual(summarize_ci(active, runs, "head", ["Typo"])["state"], "unknown")
+    def test_configured_workflow_without_completed_runs_reports_no_runs(self):
+        result, _ = self.collect([workflow(7, "Integration", ".github/workflows/integration.yml")],
+                                    integration_check(), runs=[])
+        self.assertIsNone(result["last_run"])
+        self.assertTrue(result["no_runs"])
+
+    def test_run_fetch_failures_are_reported_without_inventing_a_never_run_state(self):
+        api = GitHub()
+        api.data = Mock(side_effect=APIError(500, "GitHub API request failed"))
+        errors = []
+        result = collect_integration(api, repo(), [workflow(7, "Integration", ".github/workflows/integration.yml")],
+                                     {"checks": [integration_check()]}, on_error=errors.append)
+        self.assertIsNone(result["last_run"])
+        self.assertNotIn("no_runs", result)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Integration runs:", errors[0])
+
+    def test_disabled_workflow_history_is_treated_as_unknown_not_an_error(self):
+        for status in (403, 404):
+            with self.subTest(status=status):
+                api = GitHub()
+                api.data = Mock(side_effect=APIError(status, "Not available"))
+                errors = []
+                result = collect_integration(api, repo(),
+                                             [workflow(7, "Integration", ".github/workflows/integration.yml")],
+                                             {"checks": [integration_check()]}, on_error=errors.append)
+                self.assertIsNone(result["last_run"])
+                self.assertNotIn("no_runs", result)
+                self.assertEqual(errors, [])
+
+    def test_missing_report_or_check_leaves_everything_unknown(self):
+        api = GitHub()
+        self.assertEqual(collect_integration(api, repo(), [], None),
+                         {"configured": None, "modes": [], "provider": None, "workflows": [], "last_run": None})
+        self.assertEqual(collect_integration(api, repo(), [], {"checks": []})["configured"], None)
+
+    def test_newest_run_wins_across_multiple_integration_workflows(self):
+        workflows = [workflow(7, "Integration PR", ".github/workflows/integration-pr.yml"),
+                     workflow(9, "Integration Weekly", ".github/workflows/integration-weekly.yml")]
+        check = integration_check(sources=[
+            {"url": "https://github.com/example/collection/blob/abc123/.github/workflows/integration-pr.yml",
+             "label": "Configured integration test job", "provider": "github_actions"},
+            {"url": "https://github.com/example/collection/blob/abc123/.github/workflows/integration-weekly.yml",
+             "label": "Configured integration test job", "provider": "github_actions"}])
+        runs_by_path = {"/repos/example/collection/actions/workflows/7/runs":
+                        [run(7, started="2026-01-05T00:00:00Z", number=10)],
+                        "/repos/example/collection/actions/workflows/9/runs":
+                        [run(9, "failure", started="2026-01-09T00:00:00Z", number=11)]}
+        api = GitHub()
+        api.data = Mock(side_effect=lambda path, params=None: {"workflow_runs": runs_by_path[path]})
+        result = collect_integration(api, repo(), workflows, {"checks": [check]})
+        self.assertEqual(result["last_run"]["conclusion"], "failure")
+        self.assertEqual(result["last_run"]["workflow"], "Integration Weekly")
+
 
 
 class CollectionTests(unittest.TestCase):

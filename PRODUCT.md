@@ -12,11 +12,11 @@ The Ecosystem Ansible Content team maintains selected public collection reposito
 
 ## Product Purpose
 
-Show repository health, declared Ansible Core support, configured CI coverage, releases, open issue and pull request totals, and recent issues that need triage in one public dashboard.
+Show which repositories need attention, declared minimum ansible-core versions, when integration tests last ran, releases, open issue and pull request totals, and recent issues that need triage in one public dashboard.
 
 ## Capabilities and Constraints
 
-Static HTML, CSS, and JavaScript hosted on GitHub Pages. A Python collector in GitHub Actions refreshes the public snapshot every 30 minutes. Retain the 27 configured repositories, domain filters, search, Actions filters, sorting, repository details, issue labels, the per-repository triage rule, source links, stale/error states, and system-aware light/dark themes. CI coverage is configuration, not a claim that tests passed.
+Static HTML, CSS, and JavaScript hosted on GitHub Pages. A Python collector in GitHub Actions refreshes the public snapshot every 30 minutes. Retain the 27 configured repositories, domain filters, search, sorting, repository details, issue labels, the per-repository triage rule, source links, stale/error states, and system-aware light/dark themes. The Health view is the default landing view; per-commit GitHub Actions status and statically-scanned "CI tested" Core versions were removed at the user's request. Integration-test history is execution data from GitHub Actions; Azure Pipelines execution is not visible to the collector.
 
 ## Brand Commitments
 
@@ -47,3 +47,7 @@ The Compliance view uses the existing categorized structure and evaluates each r
 ## Issue triage
 
 The Needs triage view reports team-wide totals for open issues and open pull requests. It lists, per repository, open issues created less than 30 days ago that have no assignee and either no labels or a configured needs-triage label. Comments do not clear an issue. Repositories without matching issues are hidden. The Repositories table shows each repository's flagged count and links to its section.
+
+## Health view and integration history
+
+The user requested a high-level Health view as the new default landing view, plus a Repositories view without the Actions or Core-support columns. The Health view lists only repositories that need attention — issues needing triage, non-compliance, collection errors, and integration tests that failed, never completed a run on the default branch, or last ran more than 90 days ago (the user raised the staleness threshold from 30 to 90 days). Azure-run integration tests are never flagged because their run history is not visible to the GitHub-based collector; they show as Unknown · Azure Pipelines. Repositories rows show needs triage, total open issues, PRs, Release, Last release date, minimum ansible core supported (the raw requires_ansible declaration linked to meta/runtime.yml), and when integration tests last ran. Per-commit GitHub Actions status was removed everywhere: rows, details, summary stat, status filter, sort option, and collector fetches. The static workflow-version scan for "CI tested" Core coverage was removed entirely. Repository detail tabs are Core & tests and Activity.

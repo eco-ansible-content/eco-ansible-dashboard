@@ -163,11 +163,10 @@ The palette uses neutral surfaces, a concentrated red selection cue, blue intera
 
 ### Semantic status
 
-- **Success:** Passing.
-- **Failure:** Failing.
-- **Info:** Running.
-- **Warning:** Unknown, Data error, collection notices, and triage signals.
-- **Secondary neutral:** No Actions.
+- **Success:** passing integration runs and compliant checks.
+- **Failure:** failing checks and failed integration runs.
+- **Warning:** triage signals, unverified results, stale or never-run integration tests, collection notices, and data errors.
+- **Secondary neutral:** not-applicable and recommended results, and unknown values.
 
 **The Selection and Action Rule.** Reserve UI red for the selected view; the official Red Hat logo retains its brand red. Use blue for links and focus indicators.
 
@@ -192,7 +191,7 @@ Controls inherit the body font before local size and weight adjustments. Issue t
 
 The main container has a maximum width of (1440px) with (32px) padding. The masthead uses (32px) minimum horizontal padding and aligns to the content at larger widths. Reused spacing follows the frontmatter's measured steps; the implementation also uses small contextual gaps for icon-label pairs and metadata.
 
-The filter toolbar starts with a flexible search column and four filter columns, including Contributor. At (1150px), search spans the toolbar above four equal filters. At (1000px), repository column headers disappear, repository rows become a two-column arrangement, compatibility and release fields span the width, visible mobile labels provide context, and detail sections stack. At (600px), page heading and issue rows stack, the summary becomes a two-column grid, toolbar filters use two columns, and main padding becomes (26px 16px). Long repository names, contributor names, issue titles, and source values wrap.
+The filter toolbar starts with a flexible search column and four filter columns, including Contributor. At (1150px), search spans the toolbar above four equal filters. At (1000px), repository column headers disappear, repository rows become a two-column arrangement, minimum Core and integration fields span the width, visible mobile labels provide context, and detail sections stack; health rows stack to a single column. At (600px), page heading and issue rows stack, the summary becomes a two-column grid, toolbar filters use two columns, and main padding becomes (26px 16px). Long repository names, contributor names, issue titles, and source values wrap.
 
 ## Elevation & Depth
 
@@ -224,7 +223,7 @@ The view switcher is a navigation region containing native pressed-state buttons
 
 ### Cards / Containers
 
-The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout. Compliance shares the same saved List/Tiles setting and responsive domain grid. Its tiles use neutral one-pixel borders, the existing green/red/unknown badges, standards met and missing/unverified labels, and a bottom-aligned View report action. Needs triage remains a list, grouped under raised per-repository headings. Owners remains a list.
+The workspace is one square bordered content surface. Domain headers and expanded details use the raised neutral surface. Repository and issue rows separate with one-pixel rules and use the subtle row-hover token. The desktop toolbar and detail body use the shared (24px) inset; small screens reduce local padding. The optional Tiles layout uses RHDS-style repository cards with a 3px radius, a neutral one-pixel border, and a responsive grid under each domain heading. List remains the default layout. Compliance shares the same saved List/Tiles setting and responsive domain grid. Its tiles use neutral one-pixel borders, the existing green/red/unknown badges, standards met and missing/unverified labels, and a bottom-aligned View report action. Health, Needs triage, and Owners remain lists.
 
 ### Chips / Labels
 
@@ -232,11 +231,15 @@ Issue labels are non-interactive tags with raised neutral fill, a subtle outline
 
 ### Status labels
 
-Status labels are compact inline icon-and-word pairs. The inline SVG is (16px), outlined with rounded joins and caps; its stroke follows the semantic text color. Passing uses a check in a circle; Failing a cross in a circle; Running a clock; Unknown and Data error a warning triangle; No Actions a horizontal mark in a circle. Status labels have no filled pill container.
+Status labels are compact inline icon-and-word pairs. The inline SVG is (16px), outlined with rounded joins and caps; its stroke follows the semantic text color. Passing uses a check in a circle; Failing a cross in a circle; Unknown/Not verified a warning triangle; Not applicable a horizontal mark in a circle; Recommended an information mark. Status labels have no filled pill container.
+
+### Health view
+
+The default view lists only repositories that need attention. Each row pairs the repository identity (name, full name, domain, contributors) with reason chips: issues needing triage, non-compliance, integration tests that failed, never ran, or last ran more than 90 days ago, and collection errors. Chips reuse the issue-label treatment with semantic text colors; triage and compliance chips are links that jump to the matching view filtered to that repository, integration chips link to the run on GitHub. Rows sort worst-first (most reasons first, then by name). Summary cards count repositories needing attention, issues to triage, non-compliant repositories, and integration tests needing attention. Healthy repositories are summarized by the all-clear empty state rather than listed. Azure-run integration tests never produce a chip because their run history is not visible to the collector.
 
 ### Repository details and data context
 
-Native disclosure summaries use blue text and an underline on hover; expansion reveals a raised grid of source-linked sections. Preserve the distinction between supported Core metadata, configured CI-tested versions, and Actions outcomes. Error/stale notices and unknown counts remain explicit; presentation must not imply that incomplete data is success. Source links and the reading guide are part of the information hierarchy.
+Native disclosure summaries use blue text and an underline on hover; expansion reveals a raised grid of source-linked sections. Preserve the distinction between declared Core support (`meta/runtime.yml`), configured compliance checks, and recorded integration-test execution history. Error/stale notices and unknown counts remain explicit; presentation must not imply that incomplete data is success. Source links and the reading guide are part of the information hierarchy. The detail tabs are Core & tests and Activity; per-commit GitHub Actions status is no longer collected or shown.
 
 Main Contributors appears within the Activity section of repository details. Two compact definition-list rows identify Leader and Backup, with blue profile-name links, secondary GitHub logins, and explicit Not assigned values. The contributor selector uses the existing native select treatment and filters by either role across all dashboard views. Avoid avatars or extra badges; the names and roles carry the information.
 
@@ -251,25 +254,25 @@ My Repos / All Repos is a compact header toggle beside the layout and theme cont
 - Do inherit Red Hat Text on buttons, inputs, and selects.
 - Do use the theme variables for surfaces, text, borders, links, and statuses.
 - Do keep selected-view styling and the pressed state synchronized.
-- Do retain visible labels, keyboard focus, source links, and the distinction between declared support, configured CI coverage, and Actions outcomes.
+- Do retain visible labels, keyboard focus, source links, and the distinction between declared Core support, compliance configuration, and recorded integration-test execution.
 
 ### Don't:
 
 - Don't replace the black masthead or Red Hat typefaces with a new visual identity.
 - Don't turn workspace panels or filter fields into rounded cards or pill controls.
-- Don't communicate status through color alone or present configured CI coverage as a successful test run.
+- Don't communicate status through color alone, or present a configured test as a successful run, or treat invisible Azure execution history as a failure.
 - Don't claim that the local native controls are the RHDS component runtime.
 
 ### Optional repository tile layout
 
 A native layout toggle sits next to the theme button. Its icon and visible List/Tiles label name the next layout, and its accessible name makes that action explicit. The chosen layout persists in `eco-layout`; a new visitor starts in List. The toggle applies to repository browsing and is hidden in the Needs triage and Owners views.
 
-Tiles use all available window width, with category groups kept in the original reading order. Each category has an auto-fill grid with a 340px target minimum that can shrink to the available width. Empty grid tracks prevent a single result from stretching across an ultrawide monitor. Cards retain Actions, Core support and coverage, needs-triage/total issues, PRs, releases, and source disclosures. Card-level selectors override the list's viewport rules so field labels remain visible at every card width. The details display selector offers a 3:4 floating dialog and a 3:4 in-tile replacement, with section tabs and internal scrolling. Only explicit links and disclosures are interactive; the whole card is not clickable.
+Tiles use all available window width, with category groups kept in the original reading order. Each category has an auto-fill grid with a 340px target minimum that can shrink to the available width. Empty grid tracks prevent a single result from stretching across an ultrawide monitor. Cards retain needs-triage/total issues/PRs metrics, minimum Core, integration-test history, releases and release dates, and source disclosures. Card-level selectors override the list's viewport rules so field labels remain visible at every card width. The details display selector offers a 3:4 floating dialog and a 3:4 in-tile replacement, with section tabs and internal scrolling. Only explicit links and disclosures are interactive; the whole card is not clickable.
 
 Card surfaces, border tokens, 3px radius, 24px insets and responsive grids follow [RHDS Card](https://ux.redhat.com/elements/card/style/) and its [grid example](https://ux.redhat.com/elements/card/demos/#grid), using the existing native implementation and Darker palette.
 
 ### Bounded repository details comparison
 
-The user reviewed and approved two alternatives to the long tile disclosure. Floating window uses a native modal dialog with a 3:4 viewport-bounded frame, backdrop, fixed header/tabs/footer, an internally scrollable body, keyboard focus containment, Escape dismissal, and return focus. In-tile panel replaces the overview within its original grid track; a 3:4 panel bounds its height and scrolls internally. Short screens cap its width to preserve the ratio within the viewport. Both share Actions/Core/Activity sections and preserve all source links. The footer switches between alternatives for the same repository. The display control and `?details=floating` / `?details=inline` URLs let users choose either presentation. Existing List disclosures remain unchanged.
+The user reviewed and approved two alternatives to the long tile disclosure. Floating window uses a native modal dialog with a 3:4 viewport-bounded frame, backdrop, fixed header/tabs/footer, an internally scrollable body, keyboard focus containment, Escape dismissal, and return focus. In-tile panel replaces the overview within its original grid track; a 3:4 panel bounds its height and scrolls internally. Short screens cap its width to preserve the ratio within the viewport. Both share Core & tests / Activity sections and preserve all source links. The footer switches between alternatives for the same repository. The display control and `?details=floating` / `?details=inline` URLs let users choose either presentation. Existing List disclosures remain unchanged.
 
 Tiered compliance uses plain secondary text for the ownership tier and a small outlined tag for each check's team standard (S1–S5). Preserve the existing semantic overall badges. Unmet recommendations use a neutral muted Recommended badge rather than failure red and never alter a compliant verdict. Card standards counts include only applicable required checks; recommended counts remain separate. Reports keep all results visible; copied fixes list failed checks first, then recommended improvements.

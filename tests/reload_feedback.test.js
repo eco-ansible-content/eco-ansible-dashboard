@@ -19,7 +19,7 @@ async function dashboard(snapshot, {storedLayout, storedPerson, storageBlocked =
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
-      value: ["status", "compliance-status"].includes(id) ? "all" : id === "sort" ? "name" : "",
+      value: ["compliance-status"].includes(id) ? "all" : id === "sort" ? "name" : "",
       hidden: ["for-me-picker", "for-me-feedback", "change-my-name"].includes(id), textContent: "", innerHTML: "", disabled: false,
       attributes: new Map(), listeners: new Map(), querySelectorAll: () => [], classList: {toggle() {}},
       setAttribute(name, value) { this.attributes.set(name, value); },
@@ -29,7 +29,7 @@ async function dashboard(snapshot, {storedLayout, storedPerson, storageBlocked =
     });
     return elements.get(id);
   };
-  const viewButtons = ["repositories", "issues", "compliance", "owners"].map(mode => {
+  const viewButtons = ["health", "repositories", "issues", "compliance", "owners"].map(mode => {
     const button = element(mode + "-tab");
     button.dataset = {view: mode};
     return button;
@@ -217,13 +217,16 @@ test("repository layout defaults to list and ignores invalid saved choices", asy
 
 test("saved tiles layout is restored with an explicit accessible toggle state", async () => {
   const app = await dashboard(snapshot(), {storedLayout: "tiles"});
+  vm.runInContext('setView("repositories")', app.context);
   assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
+  assert.equal(app.element("layout-toggle").hidden, false);
   assert.equal(app.element("layout-toggle").attributes.get("aria-pressed"), "true");
   assert.equal(app.element("layout-toggle").attributes.get("aria-label"), "Switch to list layout");
 });
 
 test("switching layouts preserves repository markup and filter inputs", async () => {
   const app = await dashboard(snapshot());
+  vm.runInContext('setView("repositories")', app.context);
   app.element("repo-list").innerHTML = "Repository markup with an open disclosure";
   app.element("search").value = "windows";
   app.clickLayout();
@@ -237,6 +240,7 @@ test("switching layouts preserves repository markup and filter inputs", async ()
 
 test("layout switching still works when browser storage is unavailable", async () => {
   const app = await dashboard(snapshot(), {storageBlocked: true});
+  vm.runInContext('setView("repositories")', app.context);
   app.clickLayout();
   assert.equal(app.context.document.documentElement.dataset.layout, "tiles");
 });
@@ -253,6 +257,7 @@ test("issue browsing hides the repository layout control and restores the saved 
 
  test("details comparison defaults to a floating window and accepts only known modes", async () => {
   const app = await dashboard(snapshot(), {storedLayout: "tiles"});
+  vm.runInContext('setView("repositories")', app.context);
   assert.equal(app.context.document.documentElement.dataset.detailsDisplay, "floating");
   vm.runInContext('setDetailsDisplay("inline")', app.context);
   assert.equal(app.context.document.documentElement.dataset.detailsDisplay, "inline");
@@ -263,6 +268,7 @@ test("issue browsing hides the repository layout control and restores the saved 
 
 test("detail clicks do not mistake the document mode attribute for a mode button", async () => {
   const app = await dashboard(snapshot(), {storedLayout: "tiles"});
+  vm.runInContext('setView("repositories")', app.context);
   const summary = {name: "Repository details"};
   let prevented = false;
   app.context.detailEvent = {target: {closest(selector) {
@@ -293,6 +299,7 @@ test("floating detail focus cycles between its first and last controls", async (
 
 test("an open list disclosure hands its repository context to the selected tile detail view", async () => {
   const app = await dashboard(snapshot());
+  vm.runInContext('setView("repositories")', app.context);
   const summary = {name: "Open repository"};
   const details = {open: true, querySelector: selector => selector === "summary" ? summary : null};
   app.context.document.querySelectorAll = selector => selector === ".repo-row > .details[open]" ? [details] : [];
@@ -390,6 +397,164 @@ test("triage issue markup escapes titles, labels, and contributor names", async 
   assert.doesNotMatch(markup, /<img src=x>|<script>|<b>Bill/);
   assert.match(markup, /&lt;img src=x&gt;/);
   assert.match(markup, /Leader: &lt;b&gt;Bill/);
+});
+
+function healthSnapshot() {
+  const data = snapshot();
+  data.groups = ["Cloud", "Windows"];
+  const days = value => new Date(Date.now() - value * 86400000).toISOString();
+  const run = (name, age, conclusion) => ({date: days(age), conclusion, workflow: "Integration",
+    url: `https://github.com/example/${name}/actions/runs/1`});
+  const github = (name, age, conclusion) => ({configured: true, modes: ["integration"], provider: "github_actions",
+    workflows: [".github/workflows/integration.yml"], last_run: conclusion ? run(name, age, conclusion) : null,
+    ...(conclusion ? {} : {no_runs: true})});
+  const base = (name, group, extra = {}) => ({
+    name, full_name: `example/${name}`, url: `https://github.com/example/${name}`, group,
+    display_name: name, description: `${name} collection`, open_issues: 3, open_prs: 1,
+    compatibility: {supported: ">=2.16.0", supported_source: `https://github.com/example/${name}/blob/abc123/meta/runtime.yml`},
+    release: {tag: "1.0.0", url: `https://github.com/example/${name}/releases/tag/v1.0.0`, published_at: days(20)},
+    issue_activity: {days: 30, needs_triage_count: 0, needs_triage: []},
+    compliance: {state: "compliant", integration_modes: ["integration"], checks: []},
+    ...extra,
+  });
+  data.repositories = [
+    base("healthy", "Cloud", {integration: github("healthy", 3, "success")}),
+    base("azure-ci", "Windows", {integration: {configured: true, modes: ["windows-integration"], provider: "azure_pipelines", workflows: [], last_run: null}}),
+    base("no-integration", "Cloud", {integration: {configured: false, modes: [], provider: null, workflows: [], last_run: null}}),
+    base("triage", "Cloud", {issue_activity: {days: 30, needs_triage_count: 2, needs_triage: [{
+      number: 11, title: "Triage issue", url: "https://github.com/example/triage/issues/11",
+      created_at: days(2), labels: [], reason: "No labels", comments: 0,
+    }]}}),
+    base("gap", "Windows", {compliance: {state: "non_compliant", integration_modes: ["integration"], checks: []}}),
+    base("broken-ci", "Windows", {integration: github("broken-ci", 5, "failure")}),
+    base("stale-ci", "Cloud", {integration: github("stale-ci", 120, "success")}),
+    base("never-ci", "Cloud", {integration: github("never-ci", null, null)}),
+    base("broken-data", "Windows", {errors: ["Integration runs: GitHub API request failed"],
+      integration: {configured: true, modes: ["integration"], provider: null, workflows: [], last_run: null}}),
+  ];
+  return data;
+}
+
+test("health view opens by default and lists only repositories that need attention", async () => {
+  const app = await dashboard(healthSnapshot());
+  assert.equal(app.element("health-list").hidden, false);
+  assert.equal(app.element("repo-list").hidden, true);
+  assert.equal(app.element("health-overview").hidden, false);
+  assert.equal(app.element("team-overview").hidden, true);
+  assert.equal(app.element("page-title").textContent, "Health");
+  assert.equal(app.element("layout-toggle").hidden, true);
+  assert.equal(app.element("sort-control").hidden, true);
+  assert.equal(app.element("health-attention").textContent, 6);
+  assert.equal(app.element("health-count").textContent, 6);
+  assert.equal(app.element("health-triage").textContent, "2");
+  assert.equal(app.element("health-noncompliant").textContent, 1);
+  assert.equal(app.element("health-integration").textContent, 3);
+  assert.match(app.element("shown-count").textContent, /^6 of 9 repositories need attention$/);
+  const markup = app.element("health-list").innerHTML;
+  assert.doesNotMatch(markup, /example\/healthy|example\/azure-ci|example\/no-integration/);
+  assert.match(markup, /2 issues need triage/);
+  assert.match(markup, /Non-compliant/);
+  assert.match(markup, /Integration tests failed 5d ago/);
+  assert.match(markup, /Integration tests stale · last passed/);
+  assert.match(markup, /Integration tests never ran on the default branch/);
+  assert.match(markup, /1 collection error/);
+  const names = [...markup.matchAll(/example\/([\w-]+)/g)].map(match => match[1]);
+  assert.deepEqual([...new Set(names)], ["broken-ci", "broken-data", "gap", "never-ci", "stale-ci", "triage"]);
+});
+
+test("health signals deep link into the matching view and clear on the way", async () => {
+  const app = await dashboard(healthSnapshot());
+  app.element("health-list").listeners.get("click")({target: {closest: selector => selector === "[data-repo]" ? {dataset: {repo: "example/triage"}} : null}, preventDefault() {}});
+  assert.equal(vm.runInContext("view.mode", app.context), "issues");
+  assert.equal(app.element("search").value, "example/triage");
+  assert.match(app.element("issue-list").innerHTML, /example\/triage/);
+  vm.runInContext('setView("health")', app.context);
+  app.element("health-list").listeners.get("click")({target: {closest: selector => selector === "[data-compliance-repo]" ? {dataset: {complianceRepo: "example/gap"}} : null}, preventDefault() {}});
+  assert.equal(vm.runInContext("view.mode", app.context), "compliance");
+  assert.equal(app.element("search").value, "example/gap");
+  app.element("health-triage-summary").listeners.get("click")();
+  assert.equal(vm.runInContext("view.mode", app.context), "issues");
+  assert.equal(app.element("search").value, "");
+  vm.runInContext('setView("health")', app.context);
+  app.element("health-compliance-summary").listeners.get("click")();
+  assert.equal(vm.runInContext("view.mode", app.context), "compliance");
+  assert.equal(app.element("compliance-status").value, "non_compliant");
+  assert.match(app.element("compliance-list").innerHTML, /example\/gap/);
+});
+
+test("health view explains empty, filtered, and unavailable results", async () => {
+  const data = healthSnapshot();
+  data.repositories = data.repositories.map(repo => ({
+    ...repo, issue_activity: {days: 30, needs_triage_count: 0, needs_triage: []},
+    compliance: {state: "compliant", checks: []}, integration: null, errors: [],
+  }));
+  let app = await dashboard(data);
+  assert.match(app.element("health-list").innerHTML, /All repositories look healthy/);
+  app = await dashboard(healthSnapshot());
+  app.element("domain").value = "Windows";
+  vm.runInContext('render()', app.context);
+  assert.equal([...app.element("health-list").innerHTML.matchAll(/class="health-row"/g)].length, 3);
+  app.element("search").value = "healthy";
+  vm.runInContext('render()', app.context);
+  assert.match(app.element("health-list").innerHTML, /No matching repositories need attention/);
+  const older = healthSnapshot();
+  older.repositories = older.repositories.map(repo => ({...repo, compliance: null, integration: null, issue_activity: null, errors: []}));
+  app = await dashboard(older);
+  assert.match(app.element("health-list").innerHTML, /Health signals are not available yet/);
+  assert.match(app.element("shown-count").textContent, /integration history is unavailable/);
+});
+
+test("repository rows show release dates, declared Core, and integration history", async () => {
+  const app = await dashboard(healthSnapshot());
+  vm.runInContext('setView("repositories")', app.context);
+  const markup = app.element("repo-list").innerHTML;
+  assert.match(markup, /<span>Last<br>release<\/span>/);
+  assert.match(markup, /<span>Min<br>Core<\/span>/);
+  assert.match(markup, /<span>Integration<br>tests<\/span>/);
+  assert.match(markup, /class="min-core-link"[^>]*>&gt;=2\.16\.0</);
+  assert.match(markup, /meta\/runtime\.yml/);
+  assert.match(markup, /20d ago/);
+  assert.match(markup, /integration-passed[^>]*>Passed 3d ago/);
+  assert.match(markup, /integration-failed[^>]*>Failed 5d ago/);
+  assert.match(markup, /integration-stale[^>]*>Passed/);
+  assert.match(markup, /Unknown · Azure Pipelines/);
+  assert.match(markup, /Never run/);
+  assert.match(markup, /Not configured/);
+  assert.match(markup, /class="min-core-cell"/);
+  assert.match(markup, /class="integration-cell"/);
+  assert.doesNotMatch(markup, /class="actions-cell"|class="core-cell"|CI tested|workflow-item|Needs attention/);
+  assert.equal(app.element("shown-count").textContent, "Showing 9 of 9 repositories");
+  assert.equal(app.element("stat-integration").textContent, 3);
+  assert.equal(app.element("team-overview").hidden, false);
+});
+
+test("repository details reduce to Core and Activity tabs without per-commit Actions", async () => {
+  const app = await dashboard(healthSnapshot());
+  vm.runInContext('setView("repositories")', app.context);
+  const sections = [{outerHTML: "<section><h3>Core and tests</h3></section>"},
+    {outerHTML: "<section><h3>Recent activity</h3></section>"},
+    {outerHTML: '<ul class="detail-errors"></ul>'}];
+  const article = {querySelector: selector => selector === ".detail-body" ? {children: sections}
+    : selector === ".repo-name" ? {textContent: "repo", getAttribute: () => "https://github.com/example/repo"}
+    : selector === ".repo-owner" ? {textContent: "example"} : null};
+  const summary = {closest: () => article};
+  app.context.summary = summary;
+  const sheet = vm.runInContext("detailsSheet(summary, 'floating')", app.context);
+  assert.match(sheet, /Core & tests/);
+  assert.match(sheet, /Activity/);
+  assert.equal((sheet.match(/role="tabpanel"/g) || []).length, 2);
+  assert.doesNotMatch(sheet, /Actions/);
+  assert.match(sheet, /detail-errors/);
+});
+
+test("the dashboard no longer ships per-commit Actions status markup", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../site/index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "../site/app.js"), "utf8");
+  for (const source of [html, js]) {
+    assert.doesNotMatch(source, /id="status"|byId\("status"\)|data-action-state|status-guide|summarize_ci|class="actions-cell"|class="core-cell"|workflow-item/);
+  }
+  assert.doesNotMatch(html, /Attention first|Actions status/);
+  assert.doesNotMatch(js, /compatibility\.tested/);
 });
 
 test("compliance has its own grouped view, summary counts, and status filter", async () => {
@@ -649,6 +814,7 @@ test("For me asks for a name once then toggles leader and backup assignments in 
   assert.equal(app.element('for-me').textContent, 'My Repos');
   assert.match(app.element('for-me').attributes.get('title'), /Bill Peck/);
   assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'true');
+  vm.runInContext('setView("repositories")', app.context);
   assert.equal(app.element('shown-count').textContent, 'Showing 2 of 3 repositories');
   assert.equal(app.element('for-me-picker').hidden, true);
   vm.runInContext('setView("compliance")', app.context);
@@ -671,6 +837,7 @@ test("a remembered identity survives a page load without automatically filtering
   assert.equal(app.element('for-me').textContent, 'All Repos');
   assert.equal(app.element('contributor').value, '');
   assert.equal(app.element('for-me').attributes.get('aria-pressed'), 'false');
+  vm.runInContext('setView("repositories")', app.context);
   app.element('for-me').listeners.get('click')();
   assert.equal(app.element('contributor').value, 'yaish25491');
   assert.equal(app.element('shown-count').textContent, 'Showing 1 of 3 repositories');
@@ -701,6 +868,7 @@ test("For me preserves other filters and manual contributor selection controls t
 
 test("changing or cancelling a remembered name does not leave stale contributor filters", async () => {
   const app = await dashboard(contributorSnapshot(), {storedPerson:'p3ck'});
+  vm.runInContext('setView("repositories")', app.context);
   app.element('for-me').listeners.get('click')();
   app.element('change-my-name').listeners.get('click')();
   app.element('remembered-name').value = 'ronger4';
@@ -759,6 +927,7 @@ test("Needs triage keeps the contributor filter but hides the personal shortcut 
 test("contributor filter includes leaders and backups across repositories compliance and issues", async () => {
   const app = await dashboard(contributorSnapshot());
   assert.equal(app.element('contributor').innerHTML.match(/>Bill Peck</g).length, 1);
+  vm.runInContext('setView("repositories")', app.context);
   app.element('contributor').value = 'p3ck';
   app.element('contributor').listeners.get('change')();
   assert.match(app.element('repo-list').innerHTML, /example\/alpha|example\/beta/);
@@ -779,11 +948,10 @@ test("contributor filter includes leaders and backups across repositories compli
 
 test("free text search recognizes contributor names and logins in every view", async () => {
   const app = await dashboard(contributorSnapshot());
-  for (const query of ['RON GERSHBURG', 'ronger4']) for (const mode of ['repositories', 'compliance', 'issues', 'owners']) {
+  for (const query of ['RON GERSHBURG', 'ronger4']) for (const mode of ['health', 'repositories', 'compliance', 'issues', 'owners']) {
     app.element('search').value = query;
-    app.context.mode = mode;
-    vm.runInContext('setView(mode)', app.context);
-    const target = mode === 'repositories' ? 'repo-list' : mode === 'compliance' ? 'compliance-list' : mode === 'issues' ? 'issue-list' : 'owners-list';
+    vm.runInContext(`setView("${mode}")`, app.context);
+    const target = mode === 'repositories' ? 'repo-list' : mode === 'compliance' ? 'compliance-list' : mode === 'issues' ? 'issue-list' : mode === 'health' ? 'health-list' : 'owners-list';
     assert.match(app.element(target).innerHTML, /example\/beta/);
     assert.doesNotMatch(app.element(target).innerHTML, /example\/alpha/);
   }
@@ -796,7 +964,6 @@ test("owners view consolidates leaders and backups with per-person load", async 
   assert.equal(app.element('repo-list').hidden, true);
   assert.equal(app.element('owners-overview').hidden, false);
   assert.equal(app.element('team-overview').hidden, true);
-  assert.equal(app.element('status-control').hidden, true);
   assert.equal(app.element('sort-control').hidden, true);
   assert.equal(app.element('layout-toggle').hidden, true);
   assert.equal(app.element('page-title').textContent, 'Owners');
@@ -915,6 +1082,7 @@ test("contributor reload preserves selections and drops identities absent from t
 
 test("unassigned contributors stay distinct from unavailable older snapshots", async () => {
   const app = await dashboard(contributorSnapshot());
+  vm.runInContext('setView("repositories")', app.context);
   app.element('contributor').value = '__unassigned__';
   vm.runInContext('render()', app.context);
   assert.match(app.element('repo-list').innerHTML, /example\/unassigned/);
@@ -947,6 +1115,7 @@ test("excluded add-ons remain monitored but are absent from compliance views tot
   data.repositories[0].compliance = {state:'excluded', checks:[], exclusion_reason:'EDA add-on'};
   const app = await dashboard(data);
   assert.equal(app.element('repo-count').textContent, 3);
+  vm.runInContext('setView("repositories")', app.context);
   assert.match(app.element('repo-list').innerHTML, /splunk-eda-ta/);
   assert.equal(app.element('compliance-count').textContent, 2);
   assert.equal(app.element('compliance-total').textContent, 2);

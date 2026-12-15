@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlparse
+from urllib.parse import unquote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 if __package__:
@@ -25,10 +25,9 @@ else:
 API = "https://api.github.com"
 SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 OWNER = re.compile(r"^[A-Za-z0-9-]+$")
-FAILURES = {"failure", "timed_out", "action_required", "startup_failure"}
-PENDING = {"queued", "in_progress", "waiting", "pending", "requested"}
 NEEDS_TRIAGE = {"needs_triage", "needs-triage", "needs triage", "untriaged", "triage-needed"}
 TRIAGE_WINDOW_DAYS = 30
+SOURCE_PATH = re.compile(r"^https://github\.com/[^/\s]+/[^/\s]+/blob/[^/\s]+/(.+)$")
 
 
 class APIError(RuntimeError):
@@ -142,11 +141,6 @@ def load_config(path):
         for slug, name in display_names.items()
     ):
         raise ValueError("display_names must map owner/repository to non-empty labels")
-    for slug, names in config.get("workflows", {}).items():
-        if not SLUG.fullmatch(slug) or not isinstance(names, list) or not all(
-            isinstance(name, str) for name in names
-        ):
-            raise ValueError("Workflow selectors must map owner/repository to names or paths")
     if not isinstance(config.get("refresh_minutes", 30), int) or config.get("refresh_minutes", 30) < 5:
         raise ValueError("refresh_minutes must be an integer of at least 5")
     triage = config.get("triage", {})
@@ -190,57 +184,6 @@ def discover(api, config):
     ], key=lambda repo: repo["full_name"].lower())
 
 
-def summarize_ci(workflows, runs, head_sha, selectors=None):
-    active = [workflow for workflow in workflows if workflow.get("state") == "active"]
-    if selectors is not None:
-        active = [workflow for workflow in active if
-                  workflow["name"] in selectors or workflow["path"] in selectors]
-    latest = {}
-    for run in runs:
-        if not head_sha or run.get("head_sha") != head_sha:
-            continue
-        workflow_id = run["workflow_id"]
-        order = (run.get("run_number", 0), run.get("run_attempt", 1), run.get("id", 0))
-        previous = latest.get(workflow_id)
-        if previous is None or order > previous[0]:
-            latest[workflow_id] = (order, run)
-    details = []
-    for workflow in active:
-        run = latest.get(workflow["id"], (None, None))[1]
-        state = "unknown"
-        if run:
-            if run.get("status") in PENDING:
-                state = "running"
-            elif run.get("conclusion") in FAILURES:
-                state = "failing"
-            elif run.get("status") == "completed" and run.get("conclusion") == "success":
-                state = "passing"
-        details.append({
-            "name": workflow["name"], "path": workflow["path"], "state": state,
-            "conclusion": run.get("conclusion") if run else None,
-            "url": run["html_url"] if run else workflow.get("html_url"),
-            "updated_at": run.get("updated_at") if run else None,
-        })
-    # A typo in explicit selectors must never silently report that no CI exists.
-    if selectors:
-        matched = {value for workflow in active for value in (workflow["name"], workflow["path"])}
-        for missing in set(selectors) - matched:
-            details.append({"name": missing, "path": missing, "state": "unknown",
-                            "conclusion": None, "url": None, "updated_at": None})
-    states = {item["state"] for item in details}
-    if "failing" in states:
-        overall = "failing"
-    elif "running" in states:
-        overall = "running"
-    elif "unknown" in states:
-        overall = "unknown"
-    elif states:
-        overall = "passing"
-    else:
-        overall = "no_ci"
-    return {"state": overall, "workflows": details}
-
-
 def summarize_issues(issues, config, now=None):
     """Flag open issues under 30 days old with no assignee and no labels or a needs-triage label."""
     now = now or datetime.now(timezone.utc)
@@ -270,6 +213,88 @@ def summarize_issues(issues, config, now=None):
     return {"needs_triage": flagged, "needs_triage_count": len(flagged), "days": TRIAGE_WINDOW_DAYS}
 
 
+def integration_run_date(run):
+    return str(run.get("run_started_at") or run.get("created_at") or run.get("updated_at") or "")
+
+
+def collect_integration(api, repo, workflows, report, on_error=None):
+    """Summarize when integration tests last ran on the default branch.
+
+    Execution history is only visible for GitHub Actions workflows; repositories
+    whose integration tests run in Azure Pipelines are reported as unknown.
+    """
+    slug = repo["full_name"]
+    result = {"configured": None, "modes": [], "provider": None, "workflows": [], "last_run": None}
+    if not isinstance(report, dict):
+        return result
+    result["modes"] = list(report.get("integration_modes") or [])
+    check = next((item for item in report.get("checks", [])
+                  if isinstance(item, dict) and item.get("id") == "integration_tests"), None)
+    if check is None:
+        return result
+    status = check.get("status")
+    result["configured"] = True if status == "pass" else False if status == "fail" else None
+    sources = [source for source in check.get("sources", []) if isinstance(source, dict)]
+    azure = any(source.get("provider") == "azure_pipelines" for source in sources)
+    known = {str(workflow.get("path")): workflow for workflow in (workflows or [])
+             if workflow.get("id") is not None and workflow.get("path")}
+    candidates = set()
+    for source in sources:
+        if source.get("provider") != "github_actions":
+            continue
+        urls = [source.get("url")] + [part.get("url") for part in source.get("chain") or []
+                                      if isinstance(part, dict)]
+        for url in urls:
+            match = SOURCE_PATH.fullmatch(str(url or ""))
+            if match:
+                path = unquote(match.group(1))
+                if path in known:
+                    candidates.add(path)
+    if not candidates and status == "pass":
+        # Evidence can point at nested files such as a local composite action;
+        # fall back to workflows whose file or display name mentions integration.
+        candidates = {path for path, workflow in known.items()
+                      if "integration" in path.lower() or "integration" in str(workflow.get("name", "")).lower()}
+    github = [known[path] for path in sorted(candidates)]
+    result["workflows"] = [workflow["path"] for workflow in github]
+    if github and azure:
+        result["provider"] = "mixed"
+    elif github:
+        result["provider"] = "github_actions"
+    elif azure:
+        result["provider"] = "azure_pipelines"
+    if not github:
+        return result
+    params = {"exclude_pull_requests": "true", "per_page": 30}
+    if repo.get("default_branch"):
+        params["branch"] = repo["default_branch"]
+    runs, fetched = [], False
+    for workflow in github:
+        try:
+            page = api.data(f"/repos/{slug}/actions/workflows/{workflow['id']}/runs", params)
+        except APIError as error:
+            # Disabled or missing workflows expose no history; other failures stay visible.
+            if error.status not in (403, 404) and on_error:
+                on_error(f"Integration runs: {error}")
+            continue
+        fetched = True
+        if isinstance(page, dict) and isinstance(page.get("workflow_runs"), list):
+            runs.extend(page["workflow_runs"])
+    completed = [run for run in runs if isinstance(run, dict) and run.get("status") == "completed"]
+    if completed:
+        newest = max(completed, key=lambda run: (integration_run_date(run), run.get("id") or 0))
+        result["last_run"] = {
+            "date": integration_run_date(newest) or None,
+            "conclusion": newest.get("conclusion"),
+            "workflow": next((item["name"] for item in github if item["id"] == newest.get("workflow_id")),
+                             newest.get("name")),
+            "url": newest.get("html_url"),
+        }
+    elif fetched:
+        result["no_runs"] = True
+    return result
+
+
 def collect_repo(api, repo, config):
     if not is_public(repo):
         raise ValueError("Refusing to collect private repository data")
@@ -284,8 +309,7 @@ def collect_repo(api, repo, config):
         "archived": repo.get("archived", False), "language": repo.get("language"),
         "topics": repo.get("topics", []), "stars": repo.get("stargazers_count", 0),
         "open_prs": None, "open_issues": None, "commit": None, "release": None,
-        "ci": {"state": "unknown", "workflows": []}, "errors": [],
-        "issue_activity": None, "compatibility": None,
+        "errors": [], "issue_activity": None, "compatibility": None, "integration": None,
         "main_contributors": collection_contributors(slug, config),
     }
 
@@ -323,16 +347,11 @@ def collect_repo(api, repo, config):
         }
     workflows = fetch("Workflows", lambda: api.pages(base + "/actions/workflows", key="workflows"))
     head_sha = row["commit"]["sha"] if row["commit"] else None
-    runs = []
-    if workflows and head_sha:
-        runs = fetch("CI runs", lambda: api.pages(base + "/actions/runs", {
-            "branch": repo["default_branch"], "head_sha": head_sha,
-        }, key="workflow_runs"))
-    if workflows is not None and runs is not None:
-        selectors = config.get("workflows", {}).get(slug)
-        row["ci"] = summarize_ci(workflows, runs, head_sha, selectors)
-    row["compatibility"] = collect_compatibility(api, repo, workflows, head_sha)
+    row["compatibility"] = collect_compatibility(api, repo, head_sha)
     row["compliance"] = collect_compliance(api, repo, workflows, head_sha, config.get("compliance"))
+    row["integration"] = collect_integration(
+        api, repo, workflows, row["compliance"],
+        on_error=lambda message: row["errors"].append(message))
     return row
 
 

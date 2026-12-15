@@ -60,7 +60,6 @@
     "CiscoDevNet/intersight-ansible": "cisco.intersight",
     "ansible/splunk-eda-ta": "splunk-eda-ta (EDA Technology Add-on)"
   },
-  "workflows": {},
   "triage": {
     "needs_triage_labels": [
       "needs_triage",
