@@ -1,9 +1,13 @@
 "use strict";
 
-const labels = {passing: "Passing", failing: "Failing", running: "Running", unknown: "Unknown", no_ci: "No Actions", error: "Data error"};
 const collectionWorkflowURL = "https://github.com/eco-ansible-content/eco-ansible-dashboard/actions/workflows/dashboard.yml";
-const rank = {error: 0, failing: 1, unknown: 2, running: 3, no_ci: 4, passing: 5};
-const view = {snapshot: null, mode: "repositories", loading: false, lastFetchFailed: false};
+const INTEGRATION_STALE_DAYS = 90;
+const integrationVerdicts = {
+  success: "Passed", failure: "Failed", timed_out: "Timed out", cancelled: "Cancelled",
+  startup_failure: "Failed to start", action_required: "Needs action", neutral: "Neutral", stale: "Stale", skipped: "Skipped",
+};
+const integrationProviders = {github_actions: "GitHub Actions", azure_pipelines: "Azure Pipelines", mixed: "GitHub Actions + Azure Pipelines"};
+const view = {snapshot: null, mode: "health", loading: false, lastFetchFailed: false};
 view.layout = "list";
 try { if (localStorage.getItem("eco-layout") === "tiles") view.layout = "tiles"; } catch {}
 view.me = "";
@@ -30,21 +34,13 @@ function relative(value) {
   if (minutes < 43200) return `${Math.floor(minutes / 1440)}d ago`;
   return new Date(value).toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"});
 }
-function effectiveState(repo) { return repo.errors?.length ? "error" : (repo.ci?.state || "unknown"); }
-function attention(repo) { return ["failing", "unknown", "error"].includes(effectiveState(repo)); }
 const statusIcons = {
   passing: '<circle cx="8" cy="8" r="6.2"/><path d="m4.8 8 2.1 2.2 4.4-4.5"/>',
   failing: '<circle cx="8" cy="8" r="6.2"/><path d="m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4"/>',
-  running: '<circle cx="8" cy="8" r="6.2"/><path d="M8 4.3V8l2.5 1.5"/>',
   unknown: '<path d="m8 1.5 7 12H1zM8 6v3.2m0 2v.2"/>',
-  error: '<path d="m8 1.5 7 12H1zM8 6v3.2m0 2v.2"/>',
   no_ci: '<circle cx="8" cy="8" r="6.2"/><path d="M4.5 8h7"/>',
   recommended: '<circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v4M8 4.6v.2"/>'
 };
-function badge(state) {
-  const known = labels[state] ? state : "unknown";
-  return `<span class="badge ${known}"><svg class="status-icon" viewBox="0 0 16 16" aria-hidden="true">${statusIcons[known]}</svg>${labels[known]}</span>`;
-}
 function empty(title, copy) { return `<div class="empty-state"><h2>${escape(title)}</h2><p>${escape(copy)}</p></div>`; }
 function triageIssues(repo) {
   return Array.isArray(repo.issue_activity?.needs_triage) ? repo.issue_activity.needs_triage : [];
@@ -57,12 +53,76 @@ function knownTotal(repos, getValue) {
   const values = repos.map(getValue), known = values.filter(value => typeof value === "number");
   return known.length ? known.reduce((total, value) => total + value, 0) + (known.length < values.length ? "+" : "") : repos.length ? "—" : "0";
 }
-function coreCell(repo) {
-  const core = repo.compatibility || {}, tested = core.tested || [];
-  const short = tested.slice(0, 3).join(", ") + (tested.length > 3 ? ` +${tested.length - 3}` : "");
-  const support = core.supported_source ? link(core.supported_source, core.supported || "Not declared") : `<span class="no-value">${escape(core.supported || "Not declared")}</span>`;
-  const testing = tested.length ? link(core.tested_sources?.[0], short, "", tested.join(", ")) : '<span class="no-value">Not declared</span>';
-  return `<dl class="core-versions"><div><dt>Supported</dt><dd>${support}</dd></div><div><dt>CI tested</dt><dd>${testing}</dd></div></dl>`;
+function minCoreCell(repo) {
+  const core = repo.compatibility || {};
+  const value = core.supported || "Not declared";
+  return core.supported_source ? link(core.supported_source, value, "min-core-link") : `<span class="no-value">${escape(value)}</span>`;
+}
+function integrationState(repo) {
+  const data = repo.integration;
+  if (!data) return {key: "unavailable", data};
+  if (data.configured === false) return {key: "not_configured", data};
+  if (data.configured == null) return {key: "unknown", data};
+  if (data.provider === "azure_pipelines") return {key: "azure", data};
+  const run = data.last_run;
+  if (!run) return {key: data.no_runs ? "never" : "unknown", data};
+  const ran = Date.parse(run.date);
+  if (!Number.isFinite(ran)) return {key: "unknown", data};
+  if (run.conclusion !== "success") return {key: "failed", data, run};
+  if (Date.now() - ran > INTEGRATION_STALE_DAYS * 86400000) return {key: "stale", data, run};
+  return {key: "passed", data, run};
+}
+function integrationVerdict(run) { return integrationVerdicts[run.conclusion] || "Failed"; }
+function integrationCell(repo) {
+  const state = integrationState(repo);
+  if (!state.run) {
+    const copy = {unavailable: "—", unknown: "Unknown", azure: "Unknown · Azure Pipelines",
+      never: "Never run", not_configured: "Not configured"}[state.key] || "Unknown";
+    return `<span class="no-value">${escape(copy)}</span>`;
+  }
+  const text = `${integrationVerdict(state.run)} ${relative(state.run.date)}`;
+  const detail = [state.run.workflow || "", state.run.date || ""].filter(Boolean).join(" · ");
+  return link(state.run.url, text, `integration-${state.key}`, detail);
+}
+function integrationAttention(repo) {
+  return ["failed", "never", "stale"].includes(integrationState(repo).key);
+}
+function integrationSignal(repo) {
+  const state = integrationState(repo);
+  if (state.key === "never") return '<span class="health-signal health-integration integration-never">Integration tests never ran on the default branch</span>';
+  const run = state.run;
+  const text = state.key === "stale"
+    ? `Integration tests stale · last passed ${relative(run.date)}`
+    : `Integration tests ${integrationVerdict(run).toLowerCase()} ${relative(run.date)}`;
+  return run.url ? link(run.url, text, `health-signal health-integration integration-${state.key}`, `Workflow: ${run.workflow || ""} · ${run.date || ""}`)
+    : `<span class="health-signal health-integration integration-${state.key}">${escape(text)}</span>`;
+}
+function integrationDetails(repo) {
+  const state = integrationState(repo), data = state.data;
+  if (!data) return '<p>Integration run history is unavailable in this snapshot.</p>';
+  const lines = [];
+  if (data.configured === false) lines.push("Integration tests are not configured.");
+  else if (data.configured == null) lines.push("Integration configuration could not be verified.");
+  else {
+    lines.push(`Modes: ${escape((data.modes || []).join(", ") || "Not detected")}`);
+    lines.push(`Runs in: ${escape(integrationProviders[data.provider] || "Unknown provider")}`);
+    if (data.workflows?.length) lines.push(`Workflows: ${escape(data.workflows.join(", "))}`);
+    if (state.run) lines.push(`Last run: ${escape(integrationVerdict(state.run))} ${escape(relative(state.run.date))}${state.run.workflow ? ` · ${escape(state.run.workflow)}` : ""}${state.run.url ? ` · ${link(state.run.url, "Open run on GitHub")}` : ""}`);
+    else if (state.key === "azure") lines.push("Last run: unknown — integration tests run in Azure Pipelines, whose run history is not visible to this collector.");
+    else if (state.key === "never") lines.push("Last run: no completed run on the default branch.");
+    else lines.push("Last run: unknown.");
+    if (state.key === "stale") lines.push(`The newest successful run is older than ${INTEGRATION_STALE_DAYS} days.`);
+  }
+  return lines.map(line => `<p>${line}</p>`).join("");
+}
+function healthSignals(repo) {
+  const signals = [];
+  const triage = triageCount(repo);
+  if (typeof triage === "number" && triage > 0) signals.push({key: "triage", count: triage});
+  if (complianceState(repo) === "non_compliant") signals.push({key: "compliance"});
+  if (integrationAttention(repo)) signals.push({key: "integration"});
+  if ((repo.errors || []).length) signals.push({key: "errors", count: repo.errors.length});
+  return signals;
 }
 function contributorPeople(repo) {
   return Array.isArray(repo.main_contributors?.people) ? repo.main_contributors.people : [];
@@ -191,24 +251,54 @@ function renderOwners(all, query, domain) {
     : ownerPeopleSection(all) + (rows.length ? headings + grouped : empty("No matching repositories", "Try another search, domain, or contributor filter."));
   byId("shown-count").textContent = `Showing ${rows.length} of ${all.length} repositories`;
 }
+function healthRow(repo, signals) {
+  const people = contributorPeople(repo);
+  const owners = people.length ? people.map(person => person.name).join(", ") : "";
+  const meta = [repo.full_name, repo.group || "", owners].filter(Boolean).map(escape).join(" · ");
+  const badges = signals.map(signal => {
+    if (signal.key === "triage") {
+      return `<a class="health-signal health-triage" href="#needs-triage" data-repo="${escape(repo.full_name)}" aria-label="Show ${signal.count} ${signal.count === 1 ? "issue" : "issues"} needing triage for ${escape(repo.name)}">${signal.count} ${signal.count === 1 ? "issue needs" : "issues need"} triage</a>`;
+    }
+    if (signal.key === "compliance") {
+      return `<a class="health-signal health-compliance" href="#compliance" data-compliance-repo="${escape(repo.full_name)}" aria-label="Show the compliance report for ${escape(repo.name)}">Non-compliant</a>`;
+    }
+    if (signal.key === "integration") return integrationSignal(repo);
+    return `<span class="health-signal health-errors" title="${escape((repo.errors || []).join(" · "))}">${signal.count} collection ${signal.count === 1 ? "error" : "errors"}</span>`;
+  }).join("");
+  return `<article class="health-row"><div class="health-identity"><h3 class="repo-title">${link(repo.url, repo.display_name || repo.name, "repo-name")}</h3><div class="repo-owner">${meta}</div></div><div class="health-signals">${badges}</div></article>`;
+}
+function renderHealth(all, query, domain) {
+  const flagged = all.map(repo => ({repo, signals: healthSignals(repo)})).filter(entry => entry.signals.length);
+  const rows = flagged.filter(entry => (!domain || entry.repo.group === domain)
+    && matchesContributor(entry.repo)
+    && `${entry.repo.full_name} ${entry.repo.display_name || ""} ${entry.repo.group} ${entry.repo.description || ""} ${contributorSearchText(entry.repo)}`.toLowerCase().includes(query));
+  rows.sort((a, b) => b.signals.length - a.signals.length || a.repo.full_name.localeCompare(b.repo.full_name));
+  const integrationData = all.some(repo => repo.integration);
+  const loaded = all.some(repo => repo.integration || repo.compliance || repo.issue_activity?.needs_triage_count != null);
+  const filtered = query || domain || byId("contributor").value;
+  byId("health-list").innerHTML = !all.length ? empty("No repositories available", "Add repositories to the dashboard configuration and collect a new snapshot.")
+    : rows.length ? rows.map(entry => healthRow(entry.repo, entry.signals)).join("")
+    : !loaded ? empty("Health signals are not available yet", "Reload data after the next successful collection to see repositories that need attention.")
+    : filtered ? empty("No matching repositories need attention", "Try another search, domain, or contributor filter.")
+    : empty("All repositories look healthy", "No repository has issues needing triage, compliance gaps, failing or stale integration tests, or collection errors.");
+  byId("shown-count").textContent = `${rows.length} of ${all.length} ${all.length === 1 ? "repository needs" : "repositories need"} attention${integrationData ? "" : " · integration history is unavailable in this snapshot"}`;
+}
 function repoRow(repo) {
-  const ci = repo.ci || {state: "unknown", workflows: []}, core = repo.compatibility || {};
+  const core = repo.compatibility || {};
   const sha = repo.commit?.sha?.slice(0, 7) || "";
-  const workflows = (ci.workflows || []).map(workflow => `<div class="workflow-item">${badge(workflow.state)}${workflow.url ? link(workflow.url, workflow.name) : `<span>${escape(workflow.name)}</span>`}<span class="cell-note">${escape(workflow.conclusion || (workflow.state === "running" ? "In progress" : "No successful run on this commit"))}</span></div>`).join("");
-  const sources = (core.tested_sources || []).map((url, index) => link(url, `CI source ${index + 1}`)).join("");
   const notes = [...(repo.errors || []), ...(core.notes || [])];
   const triage = triageCount(repo);
   return `<article class="repo-row"><div class="repo-summary">
     <div class="repo-identity"><h3 class="repo-title">${link(repo.url, repo.display_name || repo.name, "repo-name")}</h3><div class="repo-owner">${escape(repo.display_name && repo.display_name !== repo.name ? repo.full_name : repo.full_name.split("/")[0])}</div></div>
-    <div class="actions-cell"><span class="tile-label">Actions</span>${badge(effectiveState(repo))}</div>
-    <div class="core-cell"><span class="tile-label">Ansible Core</span>${coreCell(repo)}</div>
     <div class="metrics-cell">${triage == null ? '<span class="no-value">—</span>' : `<a class="number-link issue-count-link" href="#needs-triage" data-repo="${escape(repo.full_name)}" aria-label="Show ${triage} ${triage === 1 ? "issue" : "issues"} needing triage for ${escape(repo.name)}">${triage}</a>`}<span class="mobile-label">need triage</span></div>
     <div class="metrics-cell open-issues-cell">${repo.open_issues == null ? '<span class="no-value">—</span>' : `<a class="number-link" href="${escape(safeURL(repo.url + "/issues?q=is%3Aissue%20is%3Aopen"))}" target="_blank" rel="noopener noreferrer" aria-label="Show ${repo.open_issues} total open ${repo.open_issues === 1 ? "issue" : "issues"} for ${escape(repo.name)}">${repo.open_issues}</a>`}<span class="mobile-label">total open issues</span></div>
     <div class="metrics-cell">${repo.open_prs == null ? '<span class="no-value">—</span>' : link(repo.url + "/pulls", repo.open_prs, "number-link")}<span class="mobile-label">open PRs</span></div>
-    <div class="release-cell"><span class="mobile-label">Release</span>${repo.release ? link(repo.release.url, repo.release.tag, "release-link") : '<span class="no-value">No release</span>'}</div>
+    <div class="release-cell"><span class="mobile-label">Release</span>${repo.release ? link(repo.release.url, repo.release.tag, "release-link") : `<span class="no-value">No release</span>`}</div>
+    <div class="release-date-cell"><span class="mobile-label">Last release</span>${repo.release?.published_at ? `<span title="${escape(new Date(repo.release.published_at).toLocaleString())}">${escape(relative(repo.release.published_at))}</span>` : '<span class="no-value">—</span>'}</div>
+    <div class="min-core-cell"><span class="tile-label">Min Core</span>${minCoreCell(repo)}</div>
+    <div class="integration-cell"><span class="tile-label">Integration tests</span>${integrationCell(repo)}</div>
     </div><details class="details"><summary>Repository details</summary><div class="detail-body">
-      <section><h3>GitHub Actions · ${escape(repo.default_branch || "Unknown branch")}</h3><div class="workflow-list">${workflows || '<span class="no-value">No workflow results available.</span>'}</div></section>
-      <section><h3>Ansible Core compatibility</h3><p>Supported: ${escape(core.supported || "Not declared")}</p><p>CI tested: ${escape((core.tested || []).join(", ") || "No explicit versions found in CI definitions")}</p><div class="sources">${core.supported_source ? link(core.supported_source, "Support metadata") : ""}${sources}</div><p>From the current default branch; configured test coverage does not imply passing runs.</p></section>
+      <section><h3>Core and tests</h3><p>Minimum supported ansible-core: ${escape(core.supported || "Not declared")}</p><div class="sources">${core.supported_source ? link(core.supported_source, "Declared in meta/runtime.yml") : ""}</div>${integrationDetails(repo)}</section>
       <section><h3>Recent activity</h3><p>${escape(repo.description || "No description provided.")}</p><p>${repo.commit ? link(repo.commit.url, sha) + " · " + escape(relative(repo.commit.date)) + " · " + escape(repo.commit.message) : "No commit available."}</p><p>${repo.open_issues == null ? "Open issue count unavailable" : link(repo.url + "/issues", `${repo.open_issues} open issues`)}${repo.release ? " · Released " + escape(relative(repo.release.published_at)) : ""}</p>${mainContributors(repo)}</section>
       ${notes.length ? `<ul class="detail-errors">${notes.map(note => `<li>${escape(note)}</li>`).join("")}</ul>` : ""}
     </div></details></article>`;
@@ -535,11 +625,16 @@ function updateFreshness() {
 function render() {
   updateForMe();
   updateLayout();
-  const isIssues = view.mode === "issues", isCompliance = view.mode === "compliance", isOwners = view.mode === "owners";
-  byId("repo-list").hidden = isIssues || isCompliance || isOwners;
+  const isIssues = view.mode === "issues", isCompliance = view.mode === "compliance",
+        isOwners = view.mode === "owners", isHealth = view.mode === "health",
+        isRepositories = view.mode === "repositories";
+  byId("repo-list").hidden = !isRepositories;
+  byId("health-list").hidden = !isHealth;
   byId("compliance-list").hidden = !isCompliance;
   byId("owners-list").hidden = !isOwners;
-  byId("team-overview").hidden = isCompliance || isIssues || isOwners;
+  byId("issue-list").hidden = !isIssues;
+  byId("team-overview").hidden = !isRepositories;
+  byId("health-overview").hidden = !isHealth;
   byId("issues-overview").hidden = !isIssues;
   byId("compliance-overview").hidden = !isCompliance;
   byId("owners-overview").hidden = !isOwners;
@@ -555,25 +650,29 @@ function render() {
   for (const id of ["download-owners-markdown", "download-owners-csv"]) byId(id).disabled = !(view.snapshot?.repositories || []).length;
   byId("compliance-status-control").hidden = !isCompliance;
   byId("tier-control").hidden = !isCompliance;
-  byId("issue-list").hidden = !isIssues;
-  byId("status-control").hidden = isIssues || isCompliance || isOwners;
-  byId("sort-control").hidden = isIssues || isOwners;
+  byId("sort-control").hidden = isIssues || isOwners || isHealth;
   document.querySelectorAll("[data-view]").forEach(button => { const selected = button.dataset.view === view.mode; button.classList.toggle("active", selected); button.setAttribute("aria-pressed", String(selected)); });
-  byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "Issue triage" : isOwners ? "Owners" : "Repository overview";
+  byId("page-title").textContent = isCompliance ? "Compliance" : isIssues ? "Issue triage" : isOwners ? "Owners" : isRepositories ? "Repository overview" : "Health";
   const minimumCore = view.snapshot?.repositories.find(repo => repo.compliance?.minimum_core_version)?.compliance.minimum_core_version || "2.16";
   byId("minimum-core-floor").textContent = minimumCore;
-  byId("view-description").textContent = isCompliance ? `Team standards S1–S5, checked in each CI provider, with declared Core support >= ${minimumCore}. S1 shared-workflow requirements depend on each repository's tier; S5 CODEOWNERS applies to team-owned repositories.` : isIssues ? "Open issues under 30 days old with no assignee, and either no labels or a needs-triage label. Contributor filters apply to each issue’s collection." : isOwners ? "Leader and backup assignments maintained in the dashboard configuration. Owner cards select the Contributor filter." : "Ansible Core support and CI coverage reflect the current default branch.";
-  byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : isIssues ? "Open issue and pull request totals, and the issues each collection still needs to triage." : isOwners ? "Leader and backup assignments for the team’s repositories." : "Health, compatibility, and issues needing triage across the team’s content.";
+  byId("view-description").textContent = isCompliance ? `Team standards S1–S5, checked in each CI provider, with declared Core support >= ${minimumCore}. S1 shared-workflow requirements depend on each repository's tier; S5 CODEOWNERS applies to team-owned repositories.` : isIssues ? "Open issues under 30 days old with no assignee, and either no labels or a needs-triage label. Contributor filters apply to each issue’s collection." : isOwners ? "Leader and backup assignments maintained in the dashboard configuration. Owner cards select the Contributor filter." : isRepositories ? "Releases, issue queues, and integration-test history for every collection. Minimum Core is each repository’s declared requires_ansible." : "Repositories that need attention: issues to triage, compliance gaps, and integration tests that failed, never ran, or went stale.";
+  byId("page-intro").textContent = isCompliance ? "Required CI standards and the changes each collection needs." : isIssues ? "Open issue and pull request totals, and the issues each collection still needs to triage." : isOwners ? "Leader and backup assignments for the team’s repositories." : isRepositories ? "Releases, issue queues, and integration-test history across the team’s content." : "Repositories that need attention across the team’s content.";
   if (!view.snapshot) return;
   const all = view.snapshot.repositories, query = byId("search").value.trim().toLowerCase(), domain = byId("domain").value;
   byId("stat-total").textContent = all.length;
-  byId("stat-attention").textContent = all.filter(attention).length;
+  byId("stat-integration").textContent = all.filter(integrationAttention).length;
   byId("stat-triage").textContent = knownTotal(all, triageCount);
   byId("stat-prs").textContent = knownTotal(all, repo => repo.open_prs);
   byId("stat-open-issues").textContent = knownTotal(all, repo => repo.open_issues);
   byId("stat-open-prs").textContent = knownTotal(all, repo => repo.open_prs);
   byId("stat-issues-triage").textContent = knownTotal(all, triageCount);
   byId("stat-alert-repos").textContent = all.filter(repo => triageCount(repo) > 0).length;
+  const flagged = all.filter(repo => healthSignals(repo).length);
+  byId("health-attention").textContent = flagged.length;
+  byId("health-triage").textContent = knownTotal(all, triageCount);
+  byId("health-noncompliant").textContent = all.filter(repo => complianceState(repo) === "non_compliant").length;
+  byId("health-integration").textContent = all.filter(integrationAttention).length;
+  byId("health-count").textContent = flagged.length;
   byId("repo-count").textContent = all.length;
   byId("issue-count").textContent = knownTotal(all, triageCount);
   const collections = complianceRepositories(view.snapshot);
@@ -594,6 +693,8 @@ function render() {
     renderCompliance(collections, query, domain);
   } else if (isOwners) {
     renderOwners(all, query, domain);
+  } else if (isHealth) {
+    renderHealth(all, query, domain);
   } else if (isIssues) {
     const groups = all.filter(repo => (!domain || repo.group === domain) && matchesContributor(repo))
       .map(repo => {
@@ -612,30 +713,29 @@ function render() {
       : empty("No issues need triage", "Every open issue under 30 days old is assigned or labeled.");
     byId("shown-count").textContent = `${count} ${count === 1 ? "issue needs" : "issues need"} triage across ${groups.length} ${groups.length === 1 ? "repository" : "repositories"} · opened in the past 30 days`;
   } else {
-    const status = byId("status").value;
     const rows = all.filter(repo => (!domain || repo.group === domain)
       && matchesContributor(repo)
-      && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description} ${contributorSearchText(repo)} ${(repo.topics || []).join(" ")}`.toLowerCase().includes(query)
-      && (status === "all" || (status === "attention" ? attention(repo) : effectiveState(repo) === status)));
+      && `${repo.full_name} ${repo.display_name || ""} ${repo.group} ${repo.description} ${contributorSearchText(repo)} ${(repo.topics || []).join(" ")}`.toLowerCase().includes(query));
     rows.sort((a, b) => {
       const mode = byId("sort").value;
-      const delta = mode === "attention" ? rank[effectiveState(a)] - rank[effectiveState(b)] : mode === "updated" ? (Date.parse(b.commit?.date) || 0) - (Date.parse(a.commit?.date) || 0) : mode === "prs" ? (b.open_prs ?? -1) - (a.open_prs ?? -1) : 0;
+      const delta = mode === "updated" ? (Date.parse(b.commit?.date) || 0) - (Date.parse(a.commit?.date) || 0) : mode === "prs" ? (b.open_prs ?? -1) - (a.open_prs ?? -1) : 0;
       return delta || a.full_name.localeCompare(b.full_name);
     });
     const groups = [...new Set([...(view.snapshot.groups || []), ...rows.map(repo => repo.group || "Ungrouped")])];
-    const headings = '<div class="column-labels" aria-hidden="true"><span>Repository</span><span>Actions</span><span>Ansible Core</span><span>Needs<br>triage</span><span>Total open<br>issues</span><span>PRs</span><span>Release</span></div>';
+    const headings = '<div class="column-labels" aria-hidden="true"><span>Repository</span><span>Needs<br>triage</span><span>Total open<br>issues</span><span>PRs</span><span>Release</span><span>Last<br>release</span><span>Min<br>Core</span><span>Integration<br>tests</span></div>';
     const grouped = groups.map(group => {
       const members = rows.filter(repo => (repo.group || "Ungrouped") === group);
       return members.length ? `<section class="domain-group" aria-label="${escape(group)} repositories"><div class="domain-heading"><h2>${escape(group)}</h2><span>${members.length} ${members.length === 1 ? "repository" : "repositories"}</span></div><div class="repo-grid">${members.map(repoRow).join("")}</div></section>` : "";
     }).join("");
-    byId("repo-list").innerHTML = rows.length ? headings + grouped : all.length ? empty("No matching repositories", "Try another search, domain, or Actions status filter.") : empty("Your repositories will appear here", "Add your selected public repositories to config/repos.json, then run the dashboard workflow.");
+    byId("repo-list").innerHTML = rows.length ? headings + grouped : all.length ? empty("No matching repositories", "Try another search or domain filter.") : empty("Your repositories will appear here", "Add your selected public repositories to config/repos.json, then run the dashboard workflow.");
     byId("shown-count").textContent = `Showing ${rows.length} of ${all.length} repositories`;
   }
   byId("repo-list").setAttribute("aria-busy", "false");
+  byId("health-list").setAttribute("aria-busy", "false");
   updateFreshness();
 }
 function setView(mode) {
-  if (!["repositories", "issues", "compliance", "owners"].includes(mode)) return;
+  if (!["health", "repositories", "issues", "compliance", "owners"].includes(mode)) return;
   view.mode = mode; render();
 }
 function populateFilters(snapshot) {
@@ -686,11 +786,13 @@ async function loadSnapshot(showFeedback = false) {
     else {
       render();
       const message = empty("Repository data is unavailable", "Use Reload data after the next successful dashboard deployment. For a local preview, run the collector before starting the web server.");
+      byId("health-list").innerHTML = message;
       byId("repo-list").innerHTML = message;
       byId("issue-list").innerHTML = message;
       byId("compliance-list").innerHTML = message;
       byId("owners-list").innerHTML = message;
       byId("repo-list").setAttribute("aria-busy", "false");
+      byId("health-list").setAttribute("aria-busy", "false");
       byId("shown-count").textContent = "No snapshot available";
     }
   } finally { view.loading = false; byId("reload").disabled = false; byId("reload").textContent = "Reload data"; }
@@ -706,8 +808,8 @@ function detailsSheet(summary, display) {
   const article = summary.closest(".repo-row"), source = article.querySelector(".detail-body");
   const name = article.querySelector(".repo-name"), owner = article.querySelector(".repo-owner").textContent;
   const sections = [...source.children], id = `repository-detail-${++detailsSequence}`;
-  const keys = ["actions", "core", "activity"], names = ["Actions", "Core", "Activity"];
-  const panels = keys.map((key, index) => `<div id="${id}-${key}-panel" role="tabpanel" aria-labelledby="${id}-${key}-tab" data-detail-panel="${key}"${index ? " hidden" : ""}>${sections[index]?.outerHTML || ""}${index === 2 ? sections.slice(3).map(section => section.outerHTML).join("") : ""}</div>`).join("");
+  const keys = ["core", "activity"], names = ["Core & tests", "Activity"];
+  const panels = keys.map((key, index) => `<div id="${id}-${key}-panel" role="tabpanel" aria-labelledby="${id}-${key}-tab" data-detail-panel="${key}"${index ? " hidden" : ""}>${sections[index]?.outerHTML || ""}${index === 1 ? sections.slice(2).map(section => section.outerHTML).join("") : ""}</div>`).join("");
   const titleTag = display === "floating" ? "h2" : "h3";
   return `<div class="details-sheet${display === "inline" ? " inline-details-sheet" : ""}">
     <header class="details-sheet-heading"><div><${titleTag} id="${id}-title">${escape(name.textContent)}</${titleTag}><p>${escape(owner)}</p></div><button class="details-close" type="button" data-close-details aria-label="Close repository details"><svg class="layout-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button></header>
@@ -835,8 +937,8 @@ byId("repository-dialog").addEventListener("click", event => {
 });
 
 function updateLayout() {
-  const tiles = view.layout === "tiles", isIssues = view.mode === "issues", isRepositories = view.mode === "repositories";
-  const listOnly = isIssues || view.mode === "owners";
+  const tiles = view.layout === "tiles", isRepositories = view.mode === "repositories";
+  const listOnly = ["health", "issues", "owners"].includes(view.mode);
   if ((!tiles || !isRepositories) && detailsTrigger) closeRepositoryDetails(false, !tiles && isRepositories);
   updateDetailsDisplay();
   document.documentElement.dataset.layout = listOnly ? "list" : view.layout;
@@ -877,7 +979,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", event => {
   document.documentElement.dataset.theme = event.matches ? "dark" : "light";
   updateThemeButton();
 });
-for (const id of ["search", "domain", "contributor", "status", "sort", "compliance-status", "tier"]) byId(id).addEventListener(id === "search" ? "input" : "change", render);
+for (const id of ["search", "domain", "contributor", "sort", "compliance-status", "tier"]) byId(id).addEventListener(id === "search" ? "input" : "change", render);
 byId("for-me").addEventListener("click", toggleForMe);
 byId("change-my-name").addEventListener("click", openNamePicker);
 byId("for-me-picker").addEventListener("submit", rememberMyName);
@@ -890,11 +992,30 @@ document.querySelectorAll("[data-view]").forEach(button => button.addEventListen
 byId("triage-summary").addEventListener("click", () => {
   byId("search").value = ""; byId("domain").value = ""; setView("issues");
 });
+byId("health-triage-summary").addEventListener("click", () => {
+  byId("search").value = ""; byId("domain").value = ""; setView("issues");
+});
+byId("health-compliance-summary").addEventListener("click", () => {
+  byId("search").value = ""; byId("domain").value = "";
+  byId("compliance-status").value = "non_compliant"; setView("compliance");
+});
 byId("repo-list").addEventListener("click", event => {
   const anchor = event.target.closest("[data-repo]");
   if (!anchor) return;
   event.preventDefault();
   byId("search").value = anchor.dataset.repo; setView("issues");
+});
+byId("health-list").addEventListener("click", event => {
+  const triage = event.target.closest("[data-repo]");
+  if (triage) {
+    event.preventDefault();
+    byId("search").value = triage.dataset.repo; setView("issues");
+    return;
+  }
+  const compliance = event.target.closest("[data-compliance-repo]");
+  if (!compliance) return;
+  event.preventDefault();
+  byId("search").value = compliance.dataset.complianceRepo; setView("compliance");
 });
 byId("owners-list").addEventListener("click", event => {
   const card = event.target.closest("[data-owner-login]");
@@ -905,10 +1026,7 @@ byId("owners-list").addEventListener("click", event => {
   const replacement = [...byId("owners-list").querySelectorAll("[data-owner-login]")].find(button => button.dataset.ownerLogin === card.dataset.ownerLogin);
   replacement?.focus();
 });
-document.querySelectorAll("[data-action-state]").forEach(cell => {
-  cell.innerHTML = badge(cell.dataset.actionState);
-});
-try { const requestedView = new URL(location.href).searchParams.get("view"); if (["compliance", "owners"].includes(requestedView)) view.mode = requestedView; } catch {}
+try { const requestedView = new URL(location.href).searchParams.get("view"); if (["health", "repositories", "issues", "compliance", "owners"].includes(requestedView)) view.mode = requestedView; } catch {}
 updateLayout();
 updateThemeButton();
 setInterval(updateFreshness, 60000);

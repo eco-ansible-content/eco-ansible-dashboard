@@ -1,6 +1,6 @@
 # ECO Ansible dashboard
 
-A public GitHub Pages dashboard for selected Ansible collection repositories. It shows default-branch GitHub Actions results, declared Ansible Core support and CI test coverage, the latest stable GitHub release, open issue and pull request totals, recent issues awaiting triage, and team ownership assignments. Domain grouping and filtering, search, status filters, sorting, and expandable workflow details work entirely in the browser.
+A public GitHub Pages dashboard for selected Ansible collection repositories. It opens on a **Health** view listing the repositories that need attention, and a **Repositories** view with issue and pull request totals, triage queues, the latest stable release and its date, each collection's declared minimum ansible-core version, and when integration tests last ran. Domain grouping and filtering, search, status filters, sorting, and expandable workflow details work entirely in the browser.
 
 ```text
 Public repositories → scheduled collector → status.json → GitHub Pages
@@ -10,7 +10,7 @@ Public repositories → scheduled collector → status.json → GitHub Pages
 
 The dashboard is hosted in `eco-ansible-content/eco-ansible-dashboard`. It monitors 27 repositories across `ansible-collections`, `ansible`, `redhat-cop`, and `CiscoDevNet`. Repositories use nine domains: VMware, Proxmox, Cisco, Microsoft / Windows, Splunk, ServiceNow, Cloud, Database, and Validated Content.
 
-Edit `config/repos.json` to add or remove team repositories under `groups`. Keep `organizations` empty to monitor only these explicit selections. The dashboard preserves domain order, groups rows by domain, and provides a domain filter that combines with search and CI filters. Sorting applies within each domain; summary cards cover the whole team.
+Edit `config/repos.json` to add or remove team repositories under `groups`. Keep `organizations` empty to monitor only these explicit selections. The dashboard preserves domain order, groups rows by domain, and provides a domain filter that combines with search and status filters. Sorting applies within each domain; summary cards cover the whole team.
 
 ```json
 {
@@ -74,7 +74,6 @@ Edit `config/repos.json` to add or remove team repositories under `groups`. Keep
     "CiscoDevNet/intersight-ansible": "cisco.intersight",
     "ansible/splunk-eda-ta": "splunk-eda-ta (EDA Technology Add-on)"
   },
-  "workflows": {},
   "refresh_minutes": 30
 }
 ```
@@ -85,7 +84,7 @@ The Cisco group shows `CiscoDevNet/intersight-ansible` as `cisco.intersight`.
 
 ### Main Contributors
 
-The **Contributor** filter selects collections whose assigned leader or backup matches the selected person. It combines with search, domain and status filters in Repositories, Needs triage, Compliance and Owners; in Needs triage it selects the collection's assigned contributors, rather than the issue author. Free-text search also matches display names and GitHub logins. Repository details show **Main Contributors** with both roles and profile links (under Activity in the floating/in-tile detail views), and the **Owners** view consolidates the same roster at the top level.
+The **Contributor** filter selects collections whose assigned leader or backup matches the selected person. It combines with search, domain and status filters in Health, Repositories, Needs triage, Compliance and Owners; in Needs triage it selects the collection's assigned contributors, rather than the issue author. Free-text search also matches display names and GitHub logins. Repository details show **Main Contributors** with both roles and profile links (under Activity in the floating/in-tile detail views), and the **Owners** view consolidates the same roster at the top level.
 
 `contributors_file` loads `config/contributors.json` relative to the repository configuration. That file contains the team's explicit leader/backup assignments and six identities verified against linked public collection commits:
 
@@ -104,7 +103,7 @@ Keep `null` for an unassigned role. Do not use historical commit rankings to rep
 
 Older snapshots without contributor data show that the data is unavailable. Each collected snapshot includes names and roles. Scheduled collection does not need access to a live spreadsheet or extra GitHub API requests. Review these assignments when responsibilities change. The assignments do not update automatically from the original spreadsheet.
 
-**My Repos / All Repos** is a toggle beside the layout and theme controls in the header of Repositories, Compliance and Owners. The label shows the current personal-filter state: My Repos when active, All Repos otherwise. The saved name is available in its tooltip. On first use, choose your name and select **Remember & filter**. The browser stores your GitHub login under `eco-person`; later clicks toggle the matching leader/backup filter without asking again. **Change name** updates the saved identity. Domain, search and status filters are preserved, as is the active contributor selection when switching views. Selecting another contributor turns the shortcut off. A new page load remembers the name but starts with all contributors; Reload data within the page preserves the current filter. In Needs triage the shortcut is hidden, while the shared Contributor filter remains available. No GitHub cookies, authentication, tokens or server-side identity storage are involved. If browser storage is blocked, the choice works for the current visit and the page explains that it cannot persist it. Removed or unavailable identities never silently filter the page.
+**My Repos / All Repos** is a toggle beside the layout and theme controls in the header of Health, Repositories, Compliance and Owners. The label shows the current personal-filter state: My Repos when active, All Repos otherwise. The saved name is available in its tooltip. On first use, choose your name and select **Remember & filter**. The browser stores your GitHub login under `eco-person`; later clicks toggle the matching leader/backup filter without asking again. **Change name** updates the saved identity. Domain and search filters are preserved, as is the active contributor selection when switching views. Selecting another contributor turns the shortcut off. A new page load remembers the name but starts with all contributors; Reload data within the page preserves the current filter. In Needs triage the shortcut is hidden, while the shared Contributor filter remains available. No GitHub cookies, authentication, tokens or server-side identity storage are involved. If browser storage is blocked, the choice works for the current visit and the page explains that it cannot persist it. Removed or unavailable identities never silently filter the page.
 
 ### Owners view
 
@@ -115,16 +114,6 @@ Search, domain and contributor filters combine as in the other views, and the vi
 Update `config/contributors.json` when responsibilities change, and the Owners view reflects it after the next collection. Use `?view=owners` to link directly to this view.
 
 Archived repositories are excluded by default; forks are included because a team's collection may be a fork. Private and internal repositories are never published, even when the collector's token can access them. An explicitly selected non-public repository makes collection fail.
-
-By default, CI monitors all active Actions workflows. To monitor only your CI workflows, select exact workflow names or repository-relative paths per repository:
-
-```json
-"workflows": {
-  "ansible-collections/ansible.windows": [".github/workflows/docs-push.yml"]
-}
-```
-
-This is useful when release or scheduled maintenance workflows do not run on every commit. An empty list explicitly opts a repository out of CI monitoring. Unknown workflow names appear as unknown instead of silently disappearing.
 
 ## Publish on GitHub Pages
 
@@ -162,14 +151,13 @@ Never commit a token. The **Reload data** button reloads the published data and 
 
 ## Interpret the results
 
-- **Passing:** every monitored workflow's newest run on the current default-branch commit succeeded.
-- **Failing:** at least one monitored workflow failed, timed out, or requires action.
-- **Running:** a monitored workflow is queued, waiting, or running, with no known failure.
-- **Unknown:** a monitored workflow has no run on the current commit, was skipped or cancelled, has a neutral/unknown conclusion, or a workflow selector does not match.
-- **No CI:** no active workflows are monitored. This is distinct from passing.
+- **Health:** the opening view lists only repositories that need attention. A repository is flagged when it has issues needing triage, is non-compliant with the team standards, has data-collection errors, or its integration tests failed, never completed a run on the default branch, or last ran more than 90 days ago. Repositories whose integration tests run in Azure Pipelines are never flagged for staleness or failure, because the GitHub-based collector cannot see Azure run history; they show **Unknown · Azure Pipelines**.
+- **Integration tests:** the date, result, and run link of the newest completed integration-workflow run on the default branch. Pull-request runs are excluded. **Passed** means the newest completed run succeeded within the last 90 days; **Failed** means the newest completed run did not succeed; **Never run** means the workflow is configured but has no completed run; **Not configured** repeats the compliance result. Execution history does not verify configuration — the Compliance view remains the source for whether integration testing is configured at all.
+- **Minimum Core:** the `requires_ansible` declaration from the default branch's `meta/runtime.yml`, linked to its source. It is a declaration of supported ansible-core versions, not a proof of runtime compatibility.
+- **Release:** the latest stable GitHub release (not an Ansible Galaxy version or a prerelease) and when it was published.
 - **Data error:** one or more metrics could not be collected. Missing counts remain unknown rather than becoming zero.
 
-CI currently covers GitHub Actions workflows, not external CI providers' commit statuses. Releases refer to the latest stable GitHub release, not an Ansible Galaxy version or a prerelease. Open issue counts exclude pull requests. Metrics are fetched sequentially and represent a snapshot rather than an atomic view of all repositories.
+Integration run history covers GitHub Actions workflows identified by the compliance scan. Azure Pipelines execution is not inspected. Metrics are fetched sequentially and represent a snapshot rather than an atomic view of all repositories.
 
 A warning appears after the snapshot is older than three expected refresh intervals (at least 90 minutes). GitHub can delay scheduled jobs and disables schedules in public repositories after 60 days without repository activity. Re-enable the workflow from Actions if necessary. Changing `refresh_minutes` updates the displayed freshness expectation; change the workflow's cron schedule too if you change the actual cadence.
 
@@ -181,11 +169,20 @@ A warning appears after the snapshot is older than three expected refresh interv
 node --check site/app.js
 ```
 
-Tests cover domain selection across organizations, domain validation, display labels, CI aggregation, current-commit matching, reruns, workflow selection, API pagination, private-data exclusion, incomplete metrics, and the Owners view's roster rendering and exports.
+Tests cover domain selection across organizations, domain validation, display labels, integration-workflow identification and latest-run selection, integration staleness handling, API pagination, private-data exclusion, incomplete metrics, the Health view's signals and deep links, and the Owners view's roster rendering and exports.
 
 References: [GitHub Pages custom workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages), [workflow triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), [workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository).
 
-## Issue triage and Core compatibility
+## Health view and issue triage
+
+The dashboard opens on the **Health** view. It lists only the repositories that need attention, sorted worst-first, with a reason chip for each signal:
+
+- **N issues need triage** — opens the Needs triage view filtered to that repository;
+- **Non-compliant** — opens the Compliance view filtered to that repository;
+- **Integration tests failed / never ran / stale** — links to the newest run on GitHub, or states that none completed; stale means the last successful run is older than 90 days;
+- **collection errors** — one or more metrics failed to collect, with the details in the tooltip.
+
+Repositories whose integration tests run in Azure Pipelines are never flagged for integration: their run history is not visible to the GitHub-based collector. When nothing needs attention the view says so explicitly. Use `?view=health` to link directly to this view.
 
 The **Needs triage** view starts with a team summary: total open issues (excluding pull requests), total open pull requests, issues needing triage, and repositories with issues to triage. Below it, issues are grouped under a heading per repository showing the domain, the assigned leader/backup, the number of flagged issues and a link to the repository's unassigned issues on GitHub. Repositories with nothing to triage are hidden.
 
@@ -197,9 +194,9 @@ An open issue is flagged only when all of these are true:
 
 Any other label or any assignee removes an issue from the list; comments are not considered. Each issue shows the reason (**No labels** or **Needs-triage label**), its labels, comment count and age. Configure the label names with `triage.needs_triage_labels` in `config/repos.json`. Search, domain and contributor filters work together; summary totals cover the whole team. The **Needs triage** column in Repositories shows each repository's flagged count and opens this view filtered to that repository.
 
-**Supported** Core versions come only from the current default branch's `meta/runtime.yml` `requires_ansible` field. **CI tested** versions mean configured coverage from explicit Ansible Core inputs, environment variables, and matrices in test jobs in active GitHub Actions workflows, directly referenced matrix files, public reusable workflows (one level), and Azure Pipelines Ansible-stage test parameters. Comments, disabled jobs, Python matrices, and unresolved expressions are not treated as Core versions. Sources link to the inspected commit or reusable workflow ref. CI coverage is not a statement that all tests passed, and unsupported CI formats appear as **Not declared** rather than inferred coverage. This is default-branch compatibility, not release-specific compatibility.
+**Minimum Core** comes only from the current default branch's `meta/runtime.yml` `requires_ansible` field, shown exactly as declared and linked to its source. The earlier static scan of CI workflow definitions for "CI tested" Core versions was removed: it described configured coverage scraped from YAML, never execution, and the declared requirement is the meaningful signal. Default-branch declarations are not release-specific compatibility.
 
-The interface uses a larger type scale and search field, shows detailed workflow and activity information only on expansion, and supports light/dark themes. It follows the system preference initially and stores an explicit theme choice in browser local storage. The redundant header logo has been removed.
+The interface uses a larger type scale and search field, shows detailed test and activity information only on expansion, and supports light/dark themes. It follows the system preference initially and stores an explicit theme choice in browser local storage. The redundant header logo has been removed.
 
 
 ## Red Hat visual language
@@ -210,9 +207,9 @@ Reference guidance: [font family](https://ux.redhat.com/foundations/typography/f
 
 ### Repository layouts
 
-Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. Repositories and Compliance share the same saved layout: changing it in either view updates both. Compliance tiles retain each domain, compliance badge, standards met, missing or unverified requirements, and View report. Needs triage and Owners keep their list layout.
+Use the List/Tiles button beside the theme control to switch repository layouts. List is the default; your choice is remembered in this browser. Tiles retain domain grouping, filters, metrics and source details, and use the available screen width. Repositories and Compliance share the same saved layout: changing it in either view updates both. Compliance tiles retain each domain, compliance badge, standards met, missing or unverified requirements, and View report. Health, Needs triage and Owners keep their list layout.
 
-In Tiles, choose Floating window or In-tile panel for repository details. Both use a viewport-bounded 3:4 frame, Actions/Core/Activity tabs, and internal scrolling. Direct links can select a presentation with `?details=floating` or `?details=inline`.
+In Tiles, choose Floating window or In-tile panel for repository details. Both use a viewport-bounded 3:4 frame, Core & tests / Activity tabs, and internal scrolling. Direct links can select a presentation with `?details=floating` or `?details=inline`.
 
 ## Compliance view
 
