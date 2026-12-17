@@ -11,7 +11,7 @@ Ownership and tier assignments used by the dashboard, against the [collection de
 | VMware | `ansible-collections/vmware.vmware` | Our team | 1 |
 | VMware | `ansible-collections/vmware.vmware_rest` | Our team | 1 |
 | Proxmox | `ansible-collections/ansible.proxmox` | Our team | 1 |
-| Cisco | `CiscoDevNet/intersight-ansible` | Our team | 1 |
+| Cisco | `CiscoDevNet/intersight-ansible` | Other team | 3 |
 | Microsoft / Windows | `ansible-collections/ansible.windows` | Our team | 2 |
 | Microsoft / Windows | `ansible-collections/microsoft.ad` | Our team | 2 |
 | Microsoft / Windows | `ansible-collections/microsoft.iis` | Our team | 2 |
@@ -36,7 +36,7 @@ Ownership and tier assignments used by the dashboard, against the [collection de
 | Validated Content | `redhat-cop/cloud.azure_ops` | Our team | 2 |
 | Validated Content | `redhat-cop/cloud.gcp_ops` | Our team | 2 |
 
-Totals: **9 Tier 1, 13 Tier 2, 4 Tier 3**, and one compliance exclusion. All 27 repositories remain monitored for repository health and issue activity.
+Totals: **8 Tier 1, 13 Tier 2, 5 Tier 3**, and one compliance exclusion. All 27 repositories remain monitored for repository health and issue activity.
 
 ## Evaluation status
 

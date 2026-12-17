@@ -101,6 +101,7 @@
       "redhat-cop/cloud.gcp_ops"
     ],
     "other_team_repositories": [
+      "CiscoDevNet/intersight-ansible",
       "ansible-collections/azure",
       "ansible-collections/google.cloud",
       "ansible-collections/ansible.mysql",
