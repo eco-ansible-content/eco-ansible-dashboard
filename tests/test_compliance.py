@@ -82,7 +82,7 @@ class ComplianceTests(unittest.TestCase):
             self.assertTrue(set(policy[key]) <= repositories - set(exclusions), key)
         self.assertEqual(set(policy['validated_content_repositories']), set(config['groups']['Validated Content']))
         self.assertEqual(set(policy['other_team_repositories']), {
-            'ansible-collections/azure', 'ansible-collections/google.cloud',
+            'CiscoDevNet/intersight-ansible', 'ansible-collections/azure', 'ansible-collections/google.cloud',
             'ansible-collections/ansible.mysql', 'ansible-collections/ansible.mariadb'})
 
     def test_excluded_addon_has_no_checks_or_compliance_api_requests(self):
